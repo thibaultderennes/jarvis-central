@@ -6,22 +6,32 @@
 //
 // The site is not trusted with the config: only the keys under ALLOWED can be written from it, a value must have the
 // same type as the one it replaces, and anything that points at a file, a folder or a command (metrics.sources,
-// economics, projects, guard, paths) stays a hand edit.
+// economics, projects, guard, paths) stays a hand edit. So does anything under NEVER: a switch that would grant the
+// tool a capability it didn't have (build runs, the web, unattended setup sessions, calendar writes).
 import fs from "node:fs";
 import { api, makeLog, loadSettings, CONFIG_FILE } from "./lib.mjs";
 
 /** Dot paths that may be written from the site: a whole section ("planner") or one key ("metrics.stale_days"). */
 export const ALLOWED = ["planner", "reviews", "worker", "project_setup", "usage", "calendars",
   "metrics.sync_minutes", "metrics.timeout_seconds", "metrics.stale_days", "metrics.remind", "metrics.expect", "metrics.skip", "audits.sync_minutes"];
+/**
+ * Keys inside those sections that stay a hand edit whatever the review says (docs/audits, H8.5). A suggestion is
+ * written by Claude from text it read, so the site must not be able to grant the tool a capability it didn't have:
+ * start build runs, give a headless run the web, run unattended setup sessions, or write to a calendar. Turning one
+ * of these *off* is a hand edit too — the same key either way, so there is one rule to remember and read in the diff.
+ */
+export const NEVER = ["worker.allow_build", "reviews.repo_scout", "project_setup.auto_on_load", "project_setup.auto_on_update",
+  "calendars.write_google", "calendars.write_apple_feed"];
 const KEY = /^[a-z][a-z0-9_]*(?:\.[A-Za-z0-9_-]+){1,4}$/;
 const kind = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 const getPath = (o, parts) => parts.reduce((x, k) => (x && typeof x === "object" && !Array.isArray(x) ? x[k] : undefined), o);
 const allowed = (key) => ALLOWED.some((a) => key === a || key.startsWith(a + "."));
+const never = (key) => NEVER.some((n) => key === n || key.startsWith(n + "."));
 
 /** Why a change can't be written, or null. `merged` is the config as the scripts see it (defaults + the owner's file). */
 export function checkChange(c, merged) {
   if (!c || typeof c.key !== "string" || !KEY.test(c.key)) return `"${c?.key}" is not a config key`;
-  if (!allowed(c.key)) return `${c.key} can't be set from the site: edit jarvis.config.json by hand`;
+  if (!allowed(c.key) || never(c.key)) return `${c.key} can't be set from the site: edit jarvis.config.json by hand`;
   if (c.value === undefined || JSON.stringify(c.value).length > 2000) return `${c.key}: the value is missing or too long`;
   const parts = c.key.split("."), cur = getPath(merged, parts), parent = getPath(merged, parts.slice(0, -1));
   if (!parent || typeof parent !== "object" || Array.isArray(parent)) return `${c.key}: there is no ${parts.slice(0, -1).join(".")} section to put it in`;
