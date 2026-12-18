@@ -51,6 +51,13 @@ and calendar events in the same column as the work (Things, Sunsama).
    ✓ on hover), then todos undone first, and a load bar (due items plus todos linked to items, estimates summed,
    60 min when unknown) against the same capacity.
 
+Meetings count against the day (Sunsama's rule: the day is over when planned work plus meetings pass the
+capacity). Each day's meeting minutes come out of the capacity first: events with a time, clipped to the day, with
+overlapping meetings counted once; all-day events, events marked free and the Sunday plan's own focus blocks don't
+count. The bar measures the work against what is left, and when meetings are what makes the work not fit, Today
+says so in a sentence ("Meetings take 2 h, which leaves 4 h of focus for ~5 h of work. Move about 1 h to another
+day.") and Week names the days. The maths is `meetingMinutes` and `focusFit` in `app/lib/meetings.ts`.
+
 Load counts an item once even when it is both due that day and on the list as a todo. Personal todos without a
 linked item count as zero minutes: they have no estimate, and inventing one would make every day look full.
 

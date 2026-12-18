@@ -11,13 +11,14 @@ import { CSS } from "@dnd-kit/utilities";
 import { createTodo, editTodo, placeTodo, removeTodo, setDue, setItemStatus, toggleTodo } from "@/lib/actions";
 import type { Todo } from "@/lib/data";
 import type { CalEvent } from "@/lib/calendar";
+import { focusFit } from "@/lib/meetings";
 import { Ack, imeGuard, useSubmit } from "./Submit";
 
 export type BItem = { project_id: string; id: string; title: string; due: string | null; status: string; critical: boolean; owner: string | null; secName: string; estimate_minutes: number | null };
 type P = { id: string; name: string; color: string };
 type Props = {
   mode: "day" | "week"; days: string[]; today: string; todos: Todo[]; events: CalEvent[]; calendarOn: boolean; calendarError?: string;
-  backlog: BItem[]; due: BItem[]; projects: P[]; nowTime: string; capMinutes: number;
+  backlog: BItem[]; due: BItem[]; projects: P[]; nowTime: string; capMinutes: number; meetingMinutes: Record<string, number>;
 };
 const SOMEDAY = "someday";
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -127,6 +128,8 @@ export default function Board(props: Props) {
     return { minutes, count };
   };
 
+  // Days from today on where meetings are what pushes the due work past the focus left.
+  const tight = mode === "week" ? days.filter((d) => d >= today && (props.meetingMinutes[d] || 0) > 0 && focusFit(capMinutes, props.meetingMinutes[d], loadOf(d).minutes).over > 0) : [];
   const backlogAll = props.backlog.filter((i) => !handled.has(key(i)));
   // Today's "Decide now": overdue or due today, not yet on the day's list.
   const todayKeys = mode === "day" ? onDay(days[0]) : new Set<string>();
@@ -196,7 +199,7 @@ export default function Board(props: Props) {
           </section>
           <section className="panel" aria-labelledby="h-list">
             <div className="ph"><h2 className="ph-t" id="h-list">{days[0] === today ? "Today" : fmt(days[0])}</h2><span className="sp" />
-              <LoadLine load={dayLoad!} cap={capMinutes} done={lists[days[0]].filter((t) => t.done).length} total={lists[days[0]].length} /></div>
+              <LoadLine load={dayLoad!} cap={capMinutes} meet={props.meetingMinutes[days[0]] || 0} done={lists[days[0]].filter((t) => t.done).length} total={lists[days[0]].length} /></div>
             {days[0] === today && (
               <div className="decide" aria-label="Decide now">
                 <div className="bgroup"><span className="lbl">Decide now</span><span className="ct">{decide.length}</span><span className="hint">Overdue or due today, not on your list yet</span></div>
@@ -232,6 +235,11 @@ export default function Board(props: Props) {
               </div>
             )}
             <QuickAdd date={target} projects={projects} days={days} />
+            {tight.length > 0 && (
+              <p className="wwarn" role="status">
+                <b>{tight.map((d) => WD[wd(d)]).join(", ")} {tight.length === 1 ? "doesn't" : "don't"} fit.</b> Meetings leave less focus than the work due {tight.length === 1 ? "that day" : "those days"} needs. Move something to a lighter day.
+              </p>
+            )}
             <div className="week7">
               {days.map((d) => {
                 const evs = props.events.filter((e) => e.date === d);
@@ -240,7 +248,7 @@ export default function Board(props: Props) {
                 return (
                   <div key={d} className={`wday${d === today ? " today" : d < today ? " past" : ""}`}>
                     <div className="wdh"><span className="wd">{WD[wd(d)]}</span><Link className="dn" href={`/today?d=${d}`}>{Number(d.slice(8))}</Link>{load.count > 0 && <span className="ld">{load.count}</span>}</div>
-                    <DayLoad load={load} cap={capMinutes} past={d < today} />
+                    <DayLoad load={load} cap={capMinutes} meet={props.meetingMinutes[d] || 0} past={d < today} />
                     {evs.map((e) => <div key={e.id} className={`wev${e.allDay ? " allday" : ""}`}><span className="tm">{e.allDay ? "all day" : e.startTime}</span><span>{e.title}</span></div>)}
                     {due.map((i) => (
                       <div key={i.id} className={`wdue${i.status === "done" ? " done" : ""}${i.critical && i.status !== "done" ? " crit" : ""}`} data-c={pmap[i.project_id]?.color} title={`${pmap[i.project_id]?.name} · ${i.secName} · due${i.estimate_minutes ? ` · ~${hours(i.estimate_minutes)}` : ""}`}>
@@ -261,7 +269,7 @@ export default function Board(props: Props) {
               <span><i className="dot" style={{ background: "var(--doing-soft)", border: "1px solid var(--doing)" }} />Calendar event</span>
               {projects.map((p) => <span key={p.id}><i className="dot" data-c={p.color} />{p.name} due</span>)}
               <span><i className="dot" data-c="life" />Personal todo</span>
-              <span><i className="loadkey" />Load vs {hours(capMinutes)} focus a day</span>
+              <span><i className="loadkey" />Load vs {hours(capMinutes)} focus a day, less meetings</span>
             </div>
           </section>
           {backlogPanel}
@@ -276,22 +284,22 @@ export default function Board(props: Props) {
 }
 
 /** "3 left · ~2.5 h" with a bar against the day's focus capacity. */
-function LoadLine({ load, cap, done, total }: { load: { minutes: number; count: number }; cap: number; done: number; total: number }) {
-  const over = load.minutes > cap;
+function LoadLine({ load, cap, meet, done, total }: { load: { minutes: number; count: number }; cap: number; meet: number; done: number; total: number }) {
+  const fit = focusFit(cap, meet, load.minutes), over = fit.over > 0;
   return (
-    <span className={`loadline${over ? " over" : ""}`} title={`${hours(load.minutes)} of work left against ${hours(cap)} of focus a day (estimates of the linked checklist items, ${DEFAULT_EST} min when unknown)`}>
-      <span className="hint">{total ? `${done}/${total} done · ` : ""}{load.count} left · ~{hours(load.minutes)}{over ? ` · over by ${hours(load.minutes - cap)}` : ""}</span>
-      <span className="loadbar"><i style={{ width: `${Math.min(100, (load.minutes / cap) * 100)}%` }} /></span>
+    <span className={`loadline${over ? " over" : ""}`} title={`${hours(load.minutes)} of work left against ${hours(cap)} of focus a day${meet ? ` less ${hours(meet)} of meetings` : ""} (estimates of the linked checklist items, ${DEFAULT_EST} min when unknown)`}>
+      <span className="hint">{total ? `${done}/${total} done · ` : ""}{load.count} left · ~{hours(load.minutes)}{over ? ` · over by ${hours(fit.over)}` : ""}</span>
+      <span className="loadbar"><i style={{ width: `${fit.fill}%` }} /></span>
     </span>
   );
 }
-function DayLoad({ load, cap, past }: { load: { minutes: number; count: number }; cap: number; past: boolean }) {
+function DayLoad({ load, cap, meet, past }: { load: { minutes: number; count: number }; cap: number; meet: number; past: boolean }) {
   if (!load.minutes || past) return <div className="wload" aria-hidden="true" />;
-  const over = load.minutes > cap;
+  const fit = focusFit(cap, meet, load.minutes), over = fit.over > 0;
   return (
-    <div className={`wload${over ? " over" : ""}`} title={`~${hours(load.minutes)} of work, ${hours(cap)} of focus a day`}>
-      <span className="loadbar"><i style={{ width: `${Math.min(100, (load.minutes / cap) * 100)}%` }} /></span>
-      <span className="due">~{hours(load.minutes)}</span>
+    <div className={`wload${over ? " over" : ""}`} title={`~${hours(load.minutes)} of work, ${hours(fit.free)} of focus${meet ? ` left after ${hours(meet)} of meetings` : " a day"}${over ? `: over by ${hours(fit.over)}` : ""}`}>
+      <span className="loadbar"><i style={{ width: `${fit.fill}%` }} /></span>
+      <span className="due">~{hours(load.minutes)}{over ? ` · ${hours(fit.over)} over` : ""}</span>
     </div>
   );
 }

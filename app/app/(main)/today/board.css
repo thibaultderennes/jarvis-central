@@ -17,6 +17,7 @@
 .loadbar i { display: block; height: 100%; background: var(--done); border-radius: 3px; }
 .loadline.over .hint { color: var(--bad); font-weight: 600; }
 .loadline.over .loadbar i, .wload.over .loadbar i { background: var(--bad); }
+.wwarn { margin: 0; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line-2); background: var(--bad-soft); color: var(--ink); font-size: 13px; }
 .wload { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) var(--s-2); min-height: 12px; }
 .wload .loadbar { flex: 1 1 auto; width: auto; }
 .wload.over .due { color: var(--bad); font-weight: 600; }

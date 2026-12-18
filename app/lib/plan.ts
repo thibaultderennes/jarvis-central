@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { PLAN_NOTE } from "./meetings";
 import { addDays, isDate, zonedToUtc } from "./time";
 
 export type Block = { uid?: string; project_id: string; item_id: string; title: string; date: string; start: string; end: string };
@@ -40,6 +41,6 @@ export function planEvents(plan: WeekPlan, siteUrl: string, colors: Record<strin
     uid: b.uid, title: b.title,
     start: zonedToUtc(b.date, b.start).toISOString(), end: zonedToUtc(b.date, b.end).toISOString(),
     color: colors[b.project_id] || "other",
-    description: `${b.project_id} · ${b.item_id}\nPlanned by Jarvis on Sunday. Checklist: ${siteUrl}/p/${b.project_id}`,
+    description: `${b.project_id} · ${b.item_id}\n${PLAN_NOTE} Checklist: ${siteUrl}/p/${b.project_id}`,
   }));
 }

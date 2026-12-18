@@ -7,6 +7,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { createTodo, placeTodo, removeTodo, setDue, setItemStatus, toggleTodo } from "@/lib/actions";
 import type { Todo } from "@/lib/data";
 import type { CalEvent } from "@/lib/calendar";
+import { focusFit } from "@/lib/meetings";
 import { lateLabel, type Waiting } from "@/lib/rollover";
 import { EditTitle, type BItem } from "./Board";
 import { Ack, imeGuard, useSubmit } from "./Submit";
@@ -21,7 +22,7 @@ type Block = { project_id: string; item_id: string; title: string; start: string
 type Props = {
   day: string; today: string; label: string; dateLine: string; prev: { d: string; l: string }; next: { d: string; l: string };
   todos: Todo[]; events: CalEvent[]; calendarOn: boolean; calendarError?: string; backlog: BItem[]; due: BItem[];
-  projects: P[]; nowTime: string; capMinutes: number; blocks: Block[]; unplanned: { project_id: string; item_id: string; title: string; reason: string }[];
+  projects: P[]; nowTime: string; capMinutes: number; meetingMinutes: Record<string, number>; blocks: Block[]; unplanned: { project_id: string; item_id: string; title: string; reason: string }[];
   /** What this morning's roll-forward couldn't fit (kv rollover.today), shown only on that day. */
   waiting?: Waiting | null;
 };
@@ -90,7 +91,8 @@ export default function TodayView(props: Props) {
   const evs = props.events.filter((e) => e.date === day);
   const nowM = isToday ? mins(props.nowTime) : day < today ? 1e4 : -1;
   const nextEv = isToday ? evs.find((e) => !e.allDay && e.startTime && mins(e.startTime) >= nowM) : undefined;
-  const over = load > capMinutes;
+  // Meetings come out of the day's focus first: the work is measured against what is left.
+  const meet = props.meetingMinutes[day] || 0, fit = focusFit(capMinutes, meet, load), over = fit.over > 0;
   const tom = addDays(day, 1);
 
   return (
@@ -108,13 +110,18 @@ export default function TodayView(props: Props) {
         </nav>
         <div className="td-stats">
           <span className="td-prog"><b>{nDone}</b> of {total} done</span>
-          <span className={`td-load${over ? " over" : ""}`} title={`Work left, from the estimates of the linked checklist items (${DEFAULT_EST} min when unknown), against ${hours(capMinutes)} of focus a day`}>
-            <span className="td-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, (load / capMinutes) * 100)}%` }} /></span>
-            ~{hours(load)} of {hours(capMinutes)} focus{over ? ` · over by ${hours(load - capMinutes)}` : ""}
+          <span className={`td-load${over ? " over" : ""}`} title={`Work left, from the estimates of the linked checklist items (${DEFAULT_EST} min when unknown), against ${hours(capMinutes)} of focus a day${meet ? ` less ${hours(meet)} of meetings` : ""}`}>
+            <span className="td-bar" aria-hidden="true"><i style={{ width: `${fit.fill}%` }} /></span>
+            ~{hours(load)} of {hours(fit.free)} focus{meet ? ` after ${hours(meet)} of meetings` : ""}{over ? ` · over by ${hours(fit.over)}` : ""}
           </span>
         </div>
       </header>
       {msg && <div className="due late" role="alert">{msg}</div>}
+      {over && meet > 0 && day >= today && (
+        <p className="td-warn" role="status">
+          <b>{isToday ? "Today" : "This day"} doesn&apos;t fit.</b> Meetings take {hours(meet)}, which leaves {fit.free ? `${hours(fit.free)} of focus` : "no focus time"} for ~{hours(load)} of work. Move about {hours(fit.over)} to another day.
+        </p>
+      )}
       {props.waiting && <WaitingLine w={props.waiting} pmap={Object.fromEntries(projects.map((p) => [p.id, p]))} />}
 
       <div className="td-grid">

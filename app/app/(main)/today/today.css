@@ -9,6 +9,7 @@
 .td-load { display: inline-flex; align-items: center; gap: var(--s-2); font-variant-numeric: tabular-nums; }
 .td-bar { width: 120px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; display: inline-block; }
 .td-bar i { display: block; height: 100%; background: var(--done); border-radius: 3px; }
+.td-warn { margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--bad); border-radius: 8px; background: var(--bad-soft); color: var(--ink); font-size: 13px; }
 .td-load.over { color: var(--bad); font-weight: 600; } .td-load.over .td-bar i { background: var(--bad); }
 
 .td-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: "main rail" "overdue rail" "later rail"; grid-template-rows: auto auto 1fr; gap: var(--s-4); align-items: start; }
