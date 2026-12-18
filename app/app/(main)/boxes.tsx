@@ -14,6 +14,8 @@ import { EmptyArt } from "@/components/brand";
 import OverdueQueue from "@/components/OverdueQueue";
 import { overdueQueue } from "@/lib/overdue";
 import Markdown from "@/components/Markdown";
+import Meetings from "@/components/Meetings";
+import { upcomingMeetings } from "@/lib/meetings";
 import { AckButton, AddAllButton, ReviewFold } from "@/components/ReviewActions";
 
 /** What every box may read, loaded once per request and only when a box on the open tab asks for it. */
@@ -221,6 +223,12 @@ async function calendar(c: Ctx) {
   );
 }
 
+/** Meetings in the same 7 days as "This week": the ones not over yet, each with its join link when it has one. */
+async function meetings(c: Ctx) {
+  const [cal] = await c.week();
+  return <Meetings events={upcomingMeetings(cal.events, new Date())} today={c.t} tomorrow={addDays(c.t, 1)} on={calendarConfigured()} error={cal.error} />;
+}
+
 /* ---- Stats ---- */
 async function series(c: Ctx) {
   const { featured, others, topIds } = await c.base();
@@ -258,7 +266,7 @@ async function time(c: Ctx) {
   return rows.length ? <HBars rows={rows} format="minutes" /> : <div className="empty">This fills in after the first Monday review reads your Claude sessions for the week.</div>;
 }
 
-export const RENDER: Record<string, (c: Ctx) => Promise<React.ReactNode>> = { needs, overdue, top3, reviews, sprints, inbox, timeline, milestones, calendar, burnups, pace, owners, finished, daily, rhythm, ahead, time };
+export const RENDER: Record<string, (c: Ctx) => Promise<React.ReactNode>> = { needs, overdue, top3, reviews, sprints, inbox, timeline, milestones, calendar, meetings, burnups, pace, owners, finished, daily, rhythm, ahead, time };
 
 /** One-line hints shown in a box's title bar. */
 export async function hintsFor(c: Ctx, ids: string[]): Promise<Record<string, string>> {
@@ -268,5 +276,6 @@ export async function hintsFor(c: Ctx, ids: string[]): Promise<Record<string, st
   if (ids.includes("timeline")) { const d = await c.timeline(); out.timeline = `${fmtDate(d.from)} – ${fmtDate(d.to)}`; }
   if (ids.includes("time")) { const { reviews } = await c.base(); const w = reviews.find((r) => r.type === "project")?.week_start; if (w) out.time = `week of ${fmtDate(w)}`; }
   if (ids.includes("calendar")) out.calendar = `next 7 days · ${TZ.split("/").pop()?.replace("_", " ")}`;
+  if (ids.includes("meetings") && calendarConfigured()) out.meetings = "next 7 days";
   return out;
 }
