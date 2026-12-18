@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
 import { getProjects, logActivity } from "@/lib/data";
 import { getPlan, planEvents } from "@/lib/plan";
-import { addDays, mondayOf, today, TZ, weekday, zonedToUtc } from "@/lib/time";
+import { addDays, isDate, mondayOf, today, TZ, weekday, zonedToUtc } from "@/lib/time";
+import { BODY_LIMIT, clientIp, readCapped } from "@/lib/request";
 
 // Read-only endpoint for the Google Apps Script that writes the week plan into Google Calendar.
 // Its own token (JARVIS_CAL_TOKEN) can only read the plan and report a sync, nothing else.
@@ -16,11 +17,13 @@ function ok(req: NextRequest, allowQuery = false) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 const J = (v: unknown, status = 200) => NextResponse.json(v, { status });
+/** A wrong or missing calendar token: recorded in the host's logs with the caller's address, never the token. */
+const rejected = (req: NextRequest, what: string) => console.warn(`calendar api: rejected token, ip ${clientIp(req.headers)}, ${what}`);
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const what = (await ctx.params).path[0];
   if (what === "jarvis.ics") return feed(req);
-  if (!ok(req)) return J({ error: "Unauthorized" }, 401);
+  if (!ok(req)) { rejected(req, "GET plan"); return J({ error: "Unauthorized" }, 401); }
   if (what !== "plan") return J({ error: "Not found" }, 404);
   const t = today(), sunday = weekday(t) === 6;
   const week = sunday ? addDays(t, 1) : mondayOf(t);
@@ -37,10 +40,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
 }
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
-  if (!ok(req)) return J({ error: "Unauthorized" }, 401);
+  if (!ok(req)) { rejected(req, "POST synced"); return J({ error: "Unauthorized" }, 401); }
   if ((await ctx.params).path[0] !== "synced") return J({ error: "Not found" }, 404);
-  const b = await req.json().catch(() => ({}));
-  await sql()`update week_plans set synced_version = ${+b.version || null}, synced_at = now(), synced_count = ${+b.count || 0} where week_start = ${b.week_start}`;
+  const bytes = await readCapped(req, BODY_LIMIT.calendar);
+  if (!bytes) return J({ error: "Body too large" }, 413);
+  let b: Record<string, unknown> = {};
+  try { const v = JSON.parse(new TextDecoder().decode(bytes)); if (v && typeof v === "object") b = v; } catch {}
+  if (!isDate(b.week_start)) return J({ error: "week_start must be YYYY-MM-DD" }, 400);
+  await sql()`update week_plans set synced_version = ${Number(b.version) || null}, synced_at = now(), synced_count = ${Number(b.count) || 0} where week_start = ${b.week_start}`;
   await logActivity("calendar_sync", null, { week: b.week_start, count: b.count });
   return J({ ok: true });
 }
@@ -54,7 +61,7 @@ function fold(line: string) {
   out.push(s); return out.join("\r\n");
 }
 async function feed(req: NextRequest) {
-  if (!ok(req, true)) return new NextResponse("Unauthorized", { status: 401 });
+  if (!ok(req, true)) { rejected(req, "GET feed"); return new NextResponse("Unauthorized", { status: 401 }); }
   const t = today(), start = addDays(mondayOf(t), -14);
   const colors = Object.fromEntries((await getProjects(true)).map((p) => [p.id, p.color]));
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Jarvis Central//Week plan//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",

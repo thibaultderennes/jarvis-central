@@ -1,3 +1,4 @@
+import "server-only"; // a client component that pulls this in fails the build instead of shipping server code
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 
 let _sql: NeonQueryFunction<false, false> | null = null;

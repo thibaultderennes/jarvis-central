@@ -108,6 +108,8 @@ create table if not exists activity (
   detail jsonb not null default '{}'
 );
 create index if not exists activity_at on activity (at);
+-- The caller's address for each row (logins, calendar syncs, admin actions): audit H10.5. Null on rows written before.
+alter table activity add column if not exists ip text;
 
 create table if not exists login_attempts (
   id bigserial primary key,

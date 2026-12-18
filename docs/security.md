@@ -6,7 +6,7 @@ can run Claude in your project folders. This is how it's protected, and what you
 ## What protects what
 | Surface | Protection |
 |---|---|
-| The website | Password (scrypt-hashed) **and** a 6-digit TOTP code; 5 failed attempts per IP per 15 min; HttpOnly, Secure, SameSite=Lax session cookie for 30 days, signed with `JARVIS_SESSION_SECRET` mixed with a fingerprint of your password and authenticator (a new one signs every session out); **Log out signs out every device**; every page and server action re-checks the session; `noindex`; security headers (no framing, no sniffing). |
+| The website | Password (scrypt-hashed) **and** a 6-digit TOTP code; 5 failed attempts per IP per 15 min (each attempt is recorded before the password is checked, so parallel requests can't get past the limit); request bodies are size-limited (16 KB on sign-in); HttpOnly, Secure, SameSite=Lax session cookie for 30 days, signed with `JARVIS_SESSION_SECRET` mixed with a fingerprint of your password and authenticator (a new one signs every session out); **Log out signs out every device**; every page and server action re-checks the session; `noindex`; security headers (no framing, no sniffing). |
 | Agent API `/api/agent/*` | 64-hex bearer token (`JARVIS_AGENT_TOKEN`), stored only in Vercel (sensitive) and `~/.config/jarvis/env` (mode 600). Constant-time comparison. |
 | Calendar API `/api/cal/*` | A separate read-only token (`JARVIS_CAL_TOKEN`): it can read the week plan and report a sync, nothing else. The Apple subscription link carries it in the URL, so treat that link as private. |
 | Dev sign-in | `/api/auth/dev` only exists in local development with `JARVIS_DEV_LOGIN` set; production returns 404. |
@@ -15,7 +15,8 @@ can run Claude in your project folders. This is how it's protected, and what you
 
 ## Data that leaves your Mac
 - **Your database (Neon) through your Vercel project:** checklists, todos, messages and replies, reviews (with
-  summaries and quotes of up to 20 words of your own messages), week plans, metrics and page-usage events.
+  summaries and quotes of up to 20 words of your own messages), week plans, metrics and page-usage events. Each action-log row (sign-ins, calendar syncs, what you
+  change on the site) keeps the IP address it came from.
 - **Anthropic, through your Claude plan:** every prompt the worker and the reviews send, including excerpts of your
   session transcripts for the coaching review and the project bundles for the advisor reviews.
 - **GitHub:** build runs push branches and open pull requests on your repos; skill packs are fetched from public repos.
@@ -24,6 +25,23 @@ can run Claude in your project folders. This is how it's protected, and what you
 - **Your metrics sources:** the URLs and commands you set in `metrics.sources`, with the tokens you name there.
 
 Nothing goes anywhere else. Your project folders and the full transcripts stay on your Mac.
+
+## What is logged
+- **In your database:** every sign-in attempt (IP, time, whether it worked) and the action log (`activity`), each
+  row with the IP address it came from. The agent API returns the action log without the addresses, so they never
+  reach a review prompt.
+- **In your host's logs (Vercel → Logs):** sign-in attempts refused by the lockout, and every request to the agent
+  or calendar API with a wrong or missing token, each with the caller's IP. Never the password, code or token. These
+  go to the host's logs and not the database so that someone without a token can't fill it.
+
+## A separate database role for migrations (optional)
+The site and the schema migration (`app/scripts/migrate.mjs`, run on every deploy) use the same connection string,
+`DATABASE_URL`, so the site's role can create and alter tables. To separate them, set `DATABASE_MIGRATE_URL` in
+Vercel to the owner role's connection string and point `DATABASE_URL` at a second role that has only `select`,
+`insert`, `update` and `delete` on the tables and `usage` on the sequences. The migration then uses
+`DATABASE_MIGRATE_URL`; without it nothing changes. Grant the same rights on future tables too (`alter default
+privileges` for the owner role), or a table added by a later release will be closed to the site. Not tried on a
+live install yet: check the site after the first deploy with two roles.
 
 ## Links that grant access if they leak
 - Google's *secret address in iCal format* and iCloud *public calendar* links: anyone with them can read that
