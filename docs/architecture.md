@@ -37,7 +37,10 @@
      `jarvis.config.json` when the owner pressed Apply on it (`reviews.decisions`, state `queued`), then reports
      `applied` or `failed` with the reason. Only keys under its `ALLOWED` list (planner, reviews, worker, project_setup,
      usage, calendars, a few metrics and audits timings) are written, with the same type as the value they replace;
-     anything that points at a file, folder or command stays a hand edit. The worker checks every pass.
+     anything that points at a file, folder or command stays a hand edit, and so does every key in its `NEVER` list —
+     the switches that would grant the tool a capability (`worker.allow_build`, `reviews.repo_scout`,
+     `project_setup.auto_on_load` / `auto_on_update`, `calendars.write_*`), in either direction. The worker checks
+     every pass.
    - `rescan.mjs`: runs a project-folder scan when "Refresh project folders" was pressed on the Admin page (kv
      `projects.rescan`); the worker checks every pass, `node agent/rescan.mjs` runs one check by hand. It updates
      registered projects but never registers a new folder: new folders come back as `proposed` payloads that the owner

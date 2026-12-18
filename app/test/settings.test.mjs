@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decideSuggestion, parseChanges, settingSuggestions, structuredSettings } from "../lib/docsHub.ts";
-import { applyChanges, checkChange, restartNote } from "../../agent/settingsapply.mjs";
+import { applyChanges, checkChange, NEVER, restartNote } from "../../agent/settingsapply.mjs";
 
 const BODY = `## Pain points
 - \`planner.hours\` → \`[]\` is not a suggestion here.
@@ -86,6 +86,25 @@ test("checkChange: only allowlisted keys, the same type as before, new keys only
   assert.match(checkChange({ key: "planner.hours", value: ["13:00"] }, MERGED), /every entry/);
   assert.match(checkChange({ key: "planner.nope.deep", value: 1 }, MERGED), /no planner.nope section/);
   assert.match(checkChange({ key: "planner.project_caps.x", value: { a: 1 } }, MERGED), /whole section/);
+});
+
+test("checkChange: a capability switch is never written from the site, on or off (audit H8.5)", () => {
+  // A suggestion is Claude's text. Flipping one of these would give the tool something it didn't have: build runs,
+  // the web in a headless run, unattended setup sessions, calendar writes. Both directions stay a hand edit.
+  const MERGED2 = { ...MERGED, worker: { ...MERGED.worker, allow_build: false }, reviews: { repo_scout: false, concurrency: 2 },
+    project_setup: { auto_on_load: false, auto_on_update: false, cooldown_days: 7 }, calendars: { read_google: true, write_google: false, write_apple_feed: false } };
+  for (const key of NEVER) {
+    assert.match(checkChange({ key, value: true }, MERGED2), /can't be set from the site: edit jarvis.config.json by hand/, key);
+    assert.match(checkChange({ key, value: false }, MERGED2), /can't be set from the site/, key);
+  }
+  // The rest of those sections still works, so the feature is not switched off with them.
+  assert.equal(checkChange({ key: "worker.build_model", value: "opus" }, MERGED2), null);
+  assert.equal(checkChange({ key: "reviews.concurrency", value: 3 }, MERGED2), null);
+  assert.equal(checkChange({ key: "project_setup.cooldown_days", value: 14 }, MERGED2), null);
+  assert.equal(checkChange({ key: "calendars.read_google", value: false }, MERGED2), null);
+  // A batch with one of them changes nothing at all.
+  assert.throws(() => applyChanges({}, [{ key: "reviews.concurrency", value: 3 }, { key: "worker.allow_build", value: true }], MERGED2),
+    /worker.allow_build can't be set from the site/);
 });
 
 test("applyChanges: writes into the owner's own config only, keeps the rest, refuses the whole batch on one bad key", () => {
