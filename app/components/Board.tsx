@@ -8,7 +8,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { createTodo, editTodo, finishItem, pinItem, placeTodo, removeTodo, setDue, toggleTodo } from "@/lib/actions";
+import { createTodo, editTodo, finishItem, placeTodo, removeTodo, setDue, toggleTodo } from "@/lib/actions";
 import type { Todo } from "@/lib/data";
 import type { CalEvent } from "@/lib/calendar";
 import type { Day } from "@/lib/board";
@@ -19,10 +19,10 @@ export type BItem = { project_id: string; id: string; title: string; due: string
 type P = { id: string; name: string; color: string };
 type Props = {
   mode: "day" | "week"; days: string[]; today: string; todos: Todo[]; events: CalEvent[]; calendarOn: boolean; calendarError?: string;
-  /** `todos` are personal ones; `work` is each day's checklist items (due, in progress, carried in, planned) and plan blocks. */
+  /** `todos` are personal ones; `work` is each day's checklist items (due, in progress, planned) and plan blocks. */
   backlog: BItem[]; work: Record<string, Day>; projects: P[]; nowTime: string; capMinutes: number;
 };
-const WHY = { carried: "carried over", due: "due", doing: "in progress", planned: "planned" } as const;
+const WHY = { due: "due", doing: "in progress", planned: "planned" } as const;
 const SOMEDAY = "someday";
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DEFAULT_EST = 60; // minutes assumed for an item without an estimate
@@ -102,9 +102,12 @@ export default function Board(props: Props) {
       addFromItem(a.item, to);
     }
   }
-  /** Drag or "+" an item onto a day: a pin (it shows there as the item once saved). Its status, owner and due date stay as they are. */
+  /** Drag or "+" an item onto a day: its due date becomes that day (setDue, logged like any re-date). No todo is made and
+   * its status and owner stay as they are. Someday is for todos: an item dropped there is left alone. */
   function addFromItem(it: BItem, to: string) {
-    run(() => pinItem(it.project_id, it.id, dateOf(to)));
+    const date = dateOf(to);
+    if (!date || it.due === date) return;
+    run(() => setDue(it.project_id, it.id, date));
   }
   /** One-click actions on a checklist item. Done, or a new due date: nothing here sets an item in progress. */
   const finish = (it: BItem) => { setHandled((s) => new Set(s).add(key(it))); run(() => finishItem(it.project_id, it.id)); };
@@ -142,7 +145,7 @@ export default function Board(props: Props) {
     <section className="panel" aria-labelledby="h-backlog">
       <div className="ph">
         <h2 className="ph-t" id="h-backlog">Backlog</h2><span className="sp" />
-        <span className="hint">Drag onto a day, or tap +</span>
+        <span className="hint">Drag onto a day, or tap +, to make it due that day</span>
       </div>
       <div className="quick" style={{ borderBottom: "1px solid var(--line-2)" }}>
         <div className="chips" role="group" aria-label="Filter backlog by project">
@@ -353,7 +356,7 @@ function BacklogRow({ it, p, today, planned, onAdd, addLabel }: { it: BItem; p?:
       <i className="dot" />
       <span className="tt"><span title={it.title}>{it.title}</span><small>{p?.name} · {it.secName} · {it.id}{it.owner === "claude" ? " · Claude" : ""}{it.critical ? " · critical" : ""}{it.estimate_minutes ? ` · ~${hours(it.estimate_minutes)}` : ""}{planned ? " · planned" : ""}</small></span>
       <span className={`due${late ? " late" : ""}`}>{it.due ? fmt(it.due) : ""}</span>
-      <button className="add" onClick={onAdd} aria-label={`Add ${it.title} to the day`}>{addLabel}</button>
+      <button className="add" onClick={onAdd} title="Sets its due date to that day" aria-label={`Make ${it.title} due that day`}>{addLabel}</button>
     </div>
   );
 }

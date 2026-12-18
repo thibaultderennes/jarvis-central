@@ -2,6 +2,7 @@ import Link from "next/link";
 import * as D from "@/lib/data";
 import { getEvents, calendarConfigured } from "@/lib/calendar";
 import { daysWork } from "@/lib/board";
+import { itemsOnce, projectsOnce } from "@/lib/once";
 import { computeNeeds, type Need } from "@/lib/needs";
 import { addDays, daysBetween, fmtDate, isoInTZ, mondayOf, today, TZ } from "@/lib/time";
 import { cap, REVIEW_WHEN } from "@/lib/instance";
@@ -23,7 +24,7 @@ const once = <T,>(f: () => Promise<T>) => { let p: Promise<T> | undefined; retur
 export function makeCtx(q: { w?: string; bucket?: string; proj?: string }) {
   const t = today();
   const base = once(async () => {
-    const [projects, items, msgs, reviews, latest] = await Promise.all([D.getProjects(), D.getItems(), D.getMessages({ limit: 200 }), D.getReviews({ limit: 40 }), D.latestProjectReviews()]);
+    const [projects, items, msgs, reviews, latest] = await Promise.all([projectsOnce(), itemsOnce(), D.getMessages({ limit: 200 }), D.getReviews({ limit: 40 }), D.latestProjectReviews()]);
     const { featured, others } = D.splitFeatured(projects);
     const topIds = new Set(featured.map((p) => p.id));
     const byId = Object.fromEntries(projects.map((p) => [p.id, p]));

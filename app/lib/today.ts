@@ -2,23 +2,23 @@
 // Today, Week, the sidebar badge and Home all count a day through dayList(), so their numbers agree.
 //
 // On a day's list, an item (not cancelled) shows when it is
-//   carried  overdue and carried in by this morning's roll-forward (kv rollover.today, that date only);
 //   due      due that day;
 //   doing    in progress and yours or shared (today only: Claude's own in-progress items are builds, not your work);
-//   planned  given a calendar block that day by the week's plan, or pinned to the day ("+ Today", or a work todo from
-//            before items replaced them: a todo linked to an item shows as its item, never as a second row);
+//   planned  given a calendar block that day by the week's plan, or linked to a todo dated that day (a work todo from
+//            before items replaced them shows as its item, never as a second row; no new ones are made);
 //   done     finished that day (it leaves the open rows and still counts in "N of M done").
 // An item shows once a day whatever the number of reasons. Todos with no linked item (or whose item is gone) stay todos.
+// Overdue items are not on the list: each is in the Overdue panel until it is done or given a new due date.
 //
 // Nothing here or on the pages that use it sets an item in progress: in progress on an item Claude owns or shares is
-// the go for a build (agent/worker.mjs queueBuilds). The only writes from a day's list are done, reopen (back to
-// todo), a new due date, and the day pin.
+// the go for a build (agent/worker.mjs queueBuilds). The only item writes from a day's list are done, reopen (back to
+// todo) and a new due date ("+ Today", a drag onto a Week day, "→").
 
-export type TodayWhy = "carried" | "due" | "doing" | "planned" | "done";
+export type TodayWhy = "due" | "doing" | "planned" | "done";
 type Base = { project_id: string; id: string; due: string | null; status: string; critical: boolean; owner: string | null; estimate_minutes: number | null };
 type TodoRef = { id: string; date: string | null; project_id: string | null; item_id: string | null; sort: number; done: boolean };
 type BlockRef = { project_id: string; item_id: string; date: string; start: string };
-/** `was`: why it is on the day, kept when it is done; `todo`: the day pin, if any; `time`: its first plan block that day. */
+/** `was`: why it is on the day, kept when it is done; `todo`: an old linked todo dated that day, if any; `time`: its first plan block that day. */
 export type TodayRow<T> = { item: T; why: TodayWhy; was: Exclude<TodayWhy, "done">; late: boolean; todo: string | null; time: string | null };
 export type DayList<T, D> = { open: TodayRow<T>[]; done: TodayRow<T>[]; personal: D[]; total: number; nDone: number; left: number; minutes: number };
 
@@ -27,11 +27,11 @@ const k = (x: { project_id: string; id: string }) => `${x.project_id}/${x.id}`;
 const tk = (t: { project_id: string | null; item_id: string | null }) => (t.project_id && t.item_id ? `${t.project_id}/${t.item_id}` : null);
 
 /**
- * The day's work rows: open ones first in the order to do them (critical, then most late, then carried, due, in
- * progress, planned by its block time), then the ones done. `doneOn` gives the local YYYY-MM-DD an item was finished.
+ * The day's work rows: open ones first in the order to do them (critical, then late, then due, in progress,
+ * planned by its block time), then the ones done. `doneOn` gives the local YYYY-MM-DD an item was finished.
  */
-export function todayWork<T extends Base>({ day, today, items, todos = [], blocks = [], carried = [], doneOn }: {
-  day: string; today: string; items: T[]; todos?: TodoRef[]; blocks?: BlockRef[]; carried?: string[]; doneOn: (i: T) => string | null;
+export function todayWork<T extends Base>({ day, today, items, todos = [], blocks = [], doneOn }: {
+  day: string; today: string; items: T[]; todos?: TodoRef[]; blocks?: BlockRef[]; doneOn: (i: T) => string | null;
 }): { open: TodayRow<T>[]; done: TodayRow<T>[] } {
   const byKey = new Map(items.filter((i) => i.status !== "cancelled").map((i) => [k(i), i]));
   const rows = new Map<string, TodayRow<T>>();
@@ -39,8 +39,6 @@ export function todayWork<T extends Base>({ day, today, items, todos = [], block
     if (!i || rows.has(k(i))) return;
     rows.set(k(i), { item: i, why: i.status === "done" ? "done" : was, was, late: !!i.due && i.due < day, todo: null, time: null });
   };
-  // A carried item given a new due date since ("→") is no longer carried.
-  for (const key of carried) { const i = byKey.get(key); if (i && (i.status === "done" || (i.due && i.due < day))) put(i, "carried"); }
   for (const i of byKey.values()) if (i.due === day) put(i, "due");
   if (day === today) for (const i of byKey.values()) if (i.status === "doing" && i.owner !== "claude") put(i, "doing");
   const here = blocks.filter((b) => b.date === day).sort((a, b) => a.start.localeCompare(b.start));
@@ -51,7 +49,7 @@ export function todayWork<T extends Base>({ day, today, items, todos = [], block
   for (const b of here) { const r = rows.get(`${b.project_id}/${b.item_id}`); if (r && !r.time) r.time = b.start; }
   for (const t of pins) { const r = rows.get(tk(t)!); if (r && !r.todo) r.todo = t.id; }
 
-  const rank: Record<TodayWhy, number> = { carried: 0, due: 1, doing: 2, planned: 3, done: 4 };
+  const rank: Record<TodayWhy, number> = { due: 1, doing: 2, planned: 3, done: 4 };
   const all = [...rows.values()];
   const open = all.filter((r) => r.why !== "done").sort((a, b) =>
     Number(b.item.critical) - Number(a.item.critical) || Number(b.late) - Number(a.late)
@@ -72,10 +70,10 @@ export const isPersonal = (t: { project_id: string | null; item_id: string | nul
 /**
  * One day, counted once: its item rows, its personal todos, and the numbers every page shows for it
  * (total = rows + personal todos; nDone; left = still open; minutes = open work against the focus cap).
- * An item with a linked todo is one row and one count: the todo is only its pin to the day.
+ * An item with a linked todo is one row and one count.
  */
 export function dayList<T extends Base, D extends TodoRef>(a: {
-  day: string; today: string; items: T[]; todos: D[]; blocks?: BlockRef[]; carried?: string[]; doneOn: (i: T) => string | null;
+  day: string; today: string; items: T[]; todos: D[]; blocks?: BlockRef[]; doneOn: (i: T) => string | null;
 }): DayList<T, D> {
   const known = new Set(a.items.map(k));
   const w = todayWork(a);

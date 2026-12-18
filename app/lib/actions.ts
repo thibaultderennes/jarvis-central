@@ -237,7 +237,8 @@ export async function resetBuild(project_id: string, id: string) {
 }
 
 /* ---------- a day's list (Today, Week) ---------- */
-// The only item writes Today and Week make. None of them can set an item in progress: in progress on an item Claude
+// The only status writes Today and Week make ("+ Today", a drag onto a Week day and "→" re-date the item through
+// setDue, the same logged path as the project page). None of them can set an item in progress: in progress on an item Claude
 // owns or shares is the go for a build (agent/worker.mjs queueBuilds), and that go is given on the project page only.
 /** Tick an item on a day's list: done. Todos linked to it follow. */
 export async function finishItem(project_id: string, id: string) {
@@ -255,20 +256,6 @@ export async function reopenItem(project_id: string, id: string) {
   await D.logActivity("item_status", "/today", { id, status: "todo" });
   done();
 }
-/** "+ Today" / drag onto a day: pin an item to a date (null = Someday). The pin is a todo linked to the item, shown as
- * the item; its status, owner and due date are untouched. One pin per item per day. */
-export async function pinItem(project_id: string, id: string, date: string | null) {
-  await requireSession();
-  if (!ID_OK(project_id) || !ID_OK(id) || (date !== null && !isDate(date))) return null;
-  const [it] = await sql()`select title from items where project_id = ${project_id} and id = ${id}`;
-  if (!it) return null;
-  const [dup] = date ? await sql()`select id from todos where project_id = ${project_id} and item_id = ${id} and date = ${date} and not done limit 1` : [];
-  if (!dup) await D.addTodo({ date, title: String(it.title), kind: "work", project_id, item_id: id });
-  await D.logActivity("drag_from_backlog", "/today", { kind: "work", date });
-  done();
-  return { ok: true };
-}
-
 /* ---------- todos ---------- */
 export async function createTodo(input: { date: string | null; title: string; time?: string | null; project_id?: string | null; item_id?: string | null; kind?: "life" | "work" }) {
   await requireSession();

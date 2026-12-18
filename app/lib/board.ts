@@ -2,7 +2,7 @@ import { cache } from "react";
 import * as D from "./data";
 import { getEvents, calendarConfigured } from "./calendar";
 import { getPlan, type Block } from "./plan";
-import { carriedOn, type RolloverDay } from "./rollover";
+import { itemsOnce, projectsOnce } from "./once";
 import { addDays, isoInTZ, mondayOf, timeInTZ, today } from "./time";
 import { dayList, isPersonal, type DayList, type TodayRow } from "./today";
 import type { BItem } from "@/components/Board";
@@ -17,18 +17,17 @@ export type DayBlock = Block & { status: string };
 export type Day = DayList<BItem, D.Todo> & { blocks: DayBlock[] };
 
 /**
- * What each day of a range lists and counts (lib/today.ts): checklist items due, in progress, carried in or planned,
- * plus personal todos. The one source for Today, Week, the sidebar badge and Home, so their numbers agree. No calendar
- * call, so the layout can use it; cached per request.
+ * What each day of a range lists and counts (lib/today.ts): checklist items due, in progress or planned, plus
+ * personal todos. The one source for Today, Week, the sidebar badge and Home, so their numbers agree. No calendar
+ * call, so the layout can use it; cached per request (so are its projects and items reads, lib/once.ts).
  */
 export const daysWork = cache(async (from: string, to: string) => {
   const t = today();
   const weeks: string[] = [];
   for (let w = mondayOf(from); w <= to; w = addDays(w, 7)) weeks.push(w);
-  const [projects, items, allTodos, plans, roll] = await Promise.all([
-    D.getProjects(), D.getItems(), D.getTodos(from, to, true),
+  const [projects, items, allTodos, plans] = await Promise.all([
+    projectsOnce(), itemsOnce(), D.getTodos(from, to, true),
     Promise.all(weeks.map((w) => getPlan(w).catch(() => null))),
-    from <= t && t <= to ? D.kvGet<RolloverDay>("rollover.today").catch(() => null) : null,
   ]);
   // A paused project is out of Today and the Week board: its todos too, not only its items (getItems leaves those out).
   const paused = new Set(projects.filter((p) => p.paused_at).map((p) => p.id));
@@ -38,17 +37,16 @@ export const daysWork = cache(async (from: string, to: string) => {
   const status = new Map(items.map((i) => [`${i.project_id}/${i.id}`, i.status]));
   const blocks: DayBlock[] = plans.flatMap((p) => p?.blocks || []).filter((b) => b.date >= from && b.date <= to)
     .map((b) => ({ ...b, status: status.get(`${b.project_id}/${b.item_id}`) || "" })).filter((b) => b.status && b.status !== "cancelled");
-  const carried = carriedOn(roll?.value, t);
   const doneOn = (i: D.Item) => (i.done_at ? isoInTZ(new Date(i.done_at)) : null);
   const days: Record<string, Day> = {};
   for (let d = from; d <= to; d = addDays(d, 1)) {
-    const l = dayList({ day: d, today: t, items, todos, blocks, carried: d === t ? carried : [], doneOn });
+    const l = dayList({ day: d, today: t, items, todos, blocks, doneOn });
     const row = (r: TodayRow<D.Item>): WorkRow => ({ ...r, item: toB(r.item) });
     days[d] = { ...l, open: l.open.map(row), done: l.done.map(row), blocks: blocks.filter((b) => b.date === d) };
   }
   // Todos that stay todos on the pages (dated in the range, or Someday): everything not shown as its item.
   const known = new Set(items.map((i) => `${i.project_id}/${i.id}`));
-  return { today: t, projects, items, toB, days, personal: todos.filter((x) => isPersonal(x, known)), roll: roll?.value || null };
+  return { today: t, projects, items, toB, days, personal: todos.filter((x) => isPersonal(x, known)) };
 });
 
 /** Everything the Today/Week board needs for a date range. */

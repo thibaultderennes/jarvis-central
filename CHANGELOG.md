@@ -3,10 +3,10 @@
 All notable changes to Jarvis Central. Versions follow semver; see `CLAUDE.md` for what counts as what.
 
 ## Unreleased
-- **Today shows checklist items; todos are for personal tasks.** Work used to appear twice: as a checklist item and as a todo the planner or the roll-forward made for it, each ticked and counted apart. Today now lists the checklist items themselves, across projects: due that day, in progress (yours or shared), carried over by the morning roll-forward, or given a block by the week's plan. Ticking one marks the item done. Every overdue item is still in the Overdue panel. Todos are what you type in the quick add.
+- **Today shows checklist items; todos are for personal tasks.** Work used to appear twice: as a checklist item and as a todo the planner or the roll-forward made for it, each ticked and counted apart. Today now lists the checklist items themselves, across projects: due that day, in progress (yours or shared), or given a block by the week's plan. Ticking one marks the item done. Overdue items are in the Overdue panel, as before, and only there. Todos are what you type in the quick add.
   - The Sunday planner schedules items into calendar blocks and creates no todos. The blocks show on Today's agenda, on each Week day in front of their item, and on Home.
-  - The roll-forward carries overdue items as items (listed on Today that day, marked "carried over"; the due date stays) and only moves personal todos. An item carried `planner.rollover_flag_after` times is flagged "check: re-scope".
-  - Nothing on Today or Week sets an item in progress. "+ Today" and a drag onto a Week day pin the item to that day and leave its status, owner and due date alone, so they can never start a Claude build. Start stays on the project page.
+  - The roll-forward only moves personal todos. It no longer makes a todo for an overdue item, and no longer flags an item "check: re-scope" (it carried a todo for the item before; now the item simply stays in Overdue).
+  - "+ Today" and a drag onto a Week day set the item's due date to that day instead of making a todo. Nothing on Today or Week sets an item in progress, so they can never start a Claude build. Start stays on the project page.
   - One count everywhere: "N of M done" on Today, the sidebar's Today badge, Home's today line and week box, and each Week day's count and load include the items shown, once each. The heatmap no longer counts a linked todo on top of its item.
   - The Monday recap reports the share of checklist items due that week that got done (the PRD's north-star number, reworded), with personal todos apart. The planner's "planned X, done Y" per project counts the items the last two plans gave blocks to. The MCP server's overdue list shows personal todos only.
   - Work todos from before this change are kept and show as their items on the same day; nothing is migrated or deleted. See `docs/today-week.md`.
@@ -28,7 +28,7 @@ All notable changes to Jarvis Central. Versions follow semver; see `CLAUDE.md` f
 - The site reads the interval from the worker's heartbeat: "checks every hour" in the sidebar and the Inbox, and the worker counts as offline only after two missed checks.
 
 **Upgrade notes**
-- Deploy the site and update the repo the Mac worker runs from at the same time (`git pull`; no re-install). Until the Mac has the new `agent/rollover.mjs`, the morning roll-forward keeps adding a todo per overdue item; those show as their items, so nothing is lost. No new settings, no database change. Todos the old planner made for a week are removed when that week is planned again (done ones are kept); open ones from earlier weeks show as their checklist items.
+- After the site deploys, run `git pull` in the repo folder your Mac jobs run from (no `agent/install.sh`, no new setting, no database change). Until you do, the old morning roll-forward keeps putting up to `planner.rollover_max_per_day` overdue items on Today's list as todos, and the Monday recap and the planner's "planned X, done Y" lines still count todos. Nothing is lost either way. Todos the old planner made for a week are removed when that week is planned again (done ones are kept); open ones from earlier weeks show as their checklist items.
 - Re-run `agent/install.sh` to pick up the new interval and get Jarvis Check Now. If your `jarvis.config.json` sets `worker.interval_seconds`, that value still wins: raise it (3600 or more) on a free database plan.
 
 ## 0.7.5 — 2026-10-21

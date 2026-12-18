@@ -4,7 +4,7 @@ import Link from "next/link";
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { createTodo, finishItem, pinItem, placeTodo, removeTodo, reopenItem, setDue, toggleTodo } from "@/lib/actions";
+import { createTodo, finishItem, placeTodo, removeTodo, reopenItem, setDue, toggleTodo } from "@/lib/actions";
 import type { Todo } from "@/lib/data";
 import type { Day, DayBlock, WorkRow } from "@/lib/board";
 import { DEFAULT_EST, workLoad } from "@/lib/today";
@@ -23,7 +23,7 @@ type Props = {
   day: string; today: string; label: string; dateLine: string; prev: { d: string; l: string }; next: { d: string; l: string };
   /** Personal todos (the day's and Someday): a todo linked to a checklist item shows as that item, in `work`. */
   todos: Todo[]; events: CalEvent[]; calendarOn: boolean; calendarError?: string; backlog: BItem[];
-  /** The day's checklist items (due, in progress, carried in, planned) and plan blocks: lib/today.ts. */
+  /** The day's checklist items (due, in progress, planned) and plan blocks: lib/today.ts. */
   work: Day;
   projects: P[]; nowTime: string; capMinutes: number; unplanned: { project_id: string; item_id: string; title: string; reason: string }[];
   /** What this morning's roll-forward couldn't fit (kv rollover.today), shown only on that day. */
@@ -81,23 +81,24 @@ export default function TodayView(props: Props) {
   };
   const nudge = (t: Todo, dir: -1 | 1) => { const ids = open.map((x) => x.id), i = ids.indexOf(t.id), j = i + dir; if (j < 0 || j >= ids.length) return; reorder(arrayMove(ids, i, j)); };
   const drop = (k: string) => setLocal((l) => ({ ...l, gone: new Set(l.gone).add(k) }));
-  // "+ Today" pins the item to this day (pinItem: a todo linked to it, shown as the item). It never changes the item's
-  // status: in progress on an item Claude owns or shares is the go for a build, given only on the project page.
+  // "+ Today" sets the item's due date to this day (setDue, the same logged path as on the project page). It makes no
+  // todo and never changes the item's status or owner: in progress on an item Claude owns or shares is the go for a
+  // build, given only on the project page.
   const pull = (it: { project_id: string; id: string; title: string }) => {
     const item: BItem = props.backlog.find((i) => key(i) === key(it)) || { project_id: it.project_id, id: it.id, title: it.title, due: null, status: "todo", critical: false, owner: null, secName: "", estimate_minutes: null };
-    setLocal((l) => ({ ...l, pulled: [...l.pulled, { item, why: "planned", was: "planned", late: !!item.due && item.due < day, todo: null, time: null }] }));
-    run(() => pinItem(it.project_id, it.id, day));
+    setLocal((l) => ({ ...l, pulled: [...l.pulled, { item: { ...item, due: day }, why: "due", was: "due", late: false, todo: null, time: null }] }));
+    run(() => setDue(it.project_id, it.id, day));
   };
   const finish = (it: BItem) => { setLocal((l) => ({ ...l, ticked: new Set(l.ticked).add(key(it)) })); run(() => finishItem(it.project_id, it.id)); };
   // Unticking reopens as to do, never in progress.
   const reopen = (it: BItem) => { drop(key(it)); run(() => reopenItem(it.project_id, it.id)); };
-  // "→" on a work row: due and carried rows move the due date, a pinned row moves its pin; rows here only because
-  // they are in progress or have a calendar block stay.
-  const canShift = (r: WorkRow) => r.was === "due" || r.was === "carried" || (r.was === "planned" && !!r.todo);
+  // "→" on a work row: a due row moves its due date, a row here through an old linked todo moves that todo; rows
+  // here only because they are in progress or have a calendar block stay.
+  const canShift = (r: WorkRow) => r.was === "due" || (r.was === "planned" && !!r.todo);
   const later = (r: WorkRow, date: string) => {
     drop(key(r.item));
     run(async () => {
-      if (r.was === "due" || r.was === "carried") await setDue(r.item.project_id, r.item.id, date);
+      if (r.was === "due") await setDue(r.item.project_id, r.item.id, date);
       if (r.todo) await placeTodo(r.todo, date, []);
     });
   };
@@ -152,7 +153,7 @@ export default function TodayView(props: Props) {
             </SortableContext>
           </DndContext>
           {!open.length && !work.length && (
-            <div className="empty td-empty">{total ? "All done for the day." : `Nothing on ${isToday ? "today" : "this day"} yet. Checklist items due ${isToday ? "today or in progress" : "this day"} show here. Type above and press Enter to add a personal todo, or pull an item in from Later.`}</div>
+            <div className="empty td-empty">{total ? "All done for the day." : `Nothing on ${isToday ? "today" : "this day"} yet. Checklist items due ${isToday ? "today or in progress" : "this day"} show here. Type above and press Enter to add a personal todo, or use + ${isToday ? "Today" : "Day"} under Later to make an item due ${isToday ? "today" : "this day"}.`}</div>
           )}
           {done.length + workDone.length > 0 && (
             <details className="td-done">
@@ -224,7 +225,7 @@ function Row({ t, p, next, late, est, onToggle, onTomorrow, onDate, onSomeday, o
   );
 }
 
-const WHY: Record<WorkRow["was"], string> = { carried: "carried over", due: "", doing: "in progress", planned: "planned" };
+const WHY: Record<WorkRow["was"], string> = { due: "", doing: "in progress", planned: "planned" };
 /** A checklist item on the day's list. Ticking it marks the item done; nothing on the row sets it in progress. */
 function ItemRow({ r, p, next, day, done, onDone, onTomorrow, onUnpin }: { r: WorkRow; p?: P; next: boolean; day: string; done?: boolean; onDone?: () => void; onTomorrow?: () => void; onUnpin?: () => void }) {
   const it = r.item, why = it.status === "doing" && r.was !== "doing" ? `${WHY[r.was]}${WHY[r.was] ? " · " : ""}in progress` : WHY[r.was];
@@ -357,7 +358,7 @@ function Later({ coming, someday, suggest, pmap, projects, today, isToday, onPul
             <div key={`${u.project_id}/${u.item_id}`} className="td-lrow" data-c={pmap[u.project_id]?.color}>
               <i className="dot" />
               <span className="tt"><Link href={`/p/${u.project_id}`}>{u.title}</Link><small>{pmap[u.project_id]?.name}{u.reason ? ` · ${u.reason}` : ""}</small></span>
-              <span /><span className="sacts"><button className="btn ghost sm" onClick={() => onPull({ project_id: u.project_id, id: u.item_id, title: u.title })}>{add}</button></span>
+              <span /><span className="sacts"><button className="btn ghost sm" title="Sets its due date to this day" onClick={() => onPull({ project_id: u.project_id, id: u.item_id, title: u.title })}>{add}</button></span>
             </div>
           ))}
         </div>
@@ -370,7 +371,7 @@ function Later({ coming, someday, suggest, pmap, projects, today, isToday, onPul
             {projects.filter((p) => coming.some((i) => i.project_id === p.id)).map((p) => <button key={p.id} className="chip" aria-pressed={filter === p.id} onClick={() => setFilter(p.id)} data-c={p.color}><i className="dot" /> {p.name}</button>)}
           </div>
         )}
-        {(all ? shown : shown.slice(0, 8)).map((i) => line(i, <button className="btn ghost sm" onClick={() => onPull(i)}>{add}</button>))}
+        {(all ? shown : shown.slice(0, 8)).map((i) => line(i, <button className="btn ghost sm" title="Sets its due date to this day" onClick={() => onPull(i)}>{add}</button>))}
         {shown.length > 8 && <button className="td-more" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${shown.length}`}</button>}
         {!coming.length && <div className="empty">Nothing due in the next two weeks.</div>}
       </div>
@@ -398,7 +399,7 @@ function WaitingLine({ w, pmap }: { w: Waiting; pmap: Record<string, P> }) {
         {crit > 0 && <> · {crit} critical</>}
         {" · "}{w.full && w.load ? `this morning today was already at ${w.load.before} of ${w.load.cap} focus min` : "this morning's carry-over cap was reached"}
       </summary>
-      <p>Finish or move something on today&apos;s list to make room; tomorrow morning they come first. A task waiting with no room is never pushed into an over-full day.</p>
+      <p>{w.full ? "Finish or move something on today's list to make room; tomorrow morning they come first. A task waiting with no room is never pushed into an over-full day." : "They stay on their day for now; tomorrow morning they come first."}</p>
       <ul>
         {w.tasks.slice(0, 15).map((t, i) => {
           const pid = t.key?.split("/")[0], p = pid ? pmap[pid] : undefined;
