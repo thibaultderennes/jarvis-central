@@ -1,6 +1,7 @@
 import * as D from "./data";
 import { getEvents, calendarConfigured } from "./calendar";
-import { addDays, timeInTZ, today } from "./time";
+import { addDays, timeInTZ, today, zonedToUtc } from "./time";
+import { meetingMinutes } from "./meetings";
 import type { BItem } from "@/components/Board";
 
 /** Focus capacity per day, in minutes (the planner's `max_focus_minutes_per_day`, set as JARVIS_FOCUS_MINUTES on the site). */
@@ -25,7 +26,13 @@ export async function boardData(from: string, to: string) {
     .sort((a, b) => (a.due || "9").localeCompare(b.due || "9") || Number(b.critical) - Number(a.critical)).map(toB);
   // Due in the range: done ones stay (struck through), cancelled ones disappear.
   const due = items.filter((i) => i.status !== "cancelled" && i.due && i.due >= from && i.due <= to).map(toB);
+  // Meeting minutes per day of the range, from that day's midnight to the next in the owner's timezone.
+  const meetings: Record<string, number> = {};
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    meetings[d] = meetingMinutes(cal.events.filter((e) => e.date === d), zonedToUtc(d, "00:00").getTime(), zonedToUtc(addDays(d, 1), "00:00").getTime());
+  }
   return {
+    meetingMinutes: meetings,
     today: t, nowTime: timeInTZ(new Date()), todos, backlog, due, capMinutes: CAP_MINUTES,
     events: cal.events, calendarOn: calendarConfigured(), calendarError: cal.error,
     projects: projects.map((p) => ({ id: p.id, name: p.name, color: D.displayColor(p, topIds) })),

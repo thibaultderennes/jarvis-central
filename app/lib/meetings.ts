@@ -42,6 +42,9 @@ export function joinLink(...texts: (string | null | undefined)[]): JoinLink | nu
   return null;
 }
 
+/** The line the Sunday plan puts in the description of every focus block it writes to a calendar (lib/plan.ts). */
+export const PLAN_NOTE = "Planned by Jarvis on Sunday.";
+
 /** What the list needs from a calendar event (a `CalEvent` fits). */
 export type MeetingEvent = { date: string; start: string; end: string; startTime: string | null; endTime: string | null; allDay: boolean; title: string; calendar: number; join: JoinLink | null };
 
@@ -59,4 +62,34 @@ export function upcomingMeetings<E extends MeetingEvent>(events: E[], now: Date)
     out.push(e);
   }
   return out.sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+}
+
+/**
+ * Minutes of meetings inside one day, `[dayStart, dayEnd)` as instants (ms): events with a time that are marked busy,
+ * each clipped to the day, and time where meetings overlap counted once.
+ */
+export function meetingMinutes(events: { start: string; end: string; allDay: boolean; busy?: boolean }[], dayStart: number, dayEnd: number): number {
+  const spans: [number, number][] = [];
+  for (const e of events) {
+    if (e.allDay || e.busy === false) continue;
+    const a = Math.max(Date.parse(e.start), dayStart), b = Math.min(Date.parse(e.end), dayEnd);
+    if (b > a) spans.push([a, b]); // NaN dates fail this test too
+  }
+  spans.sort((x, y) => x[0] - y[0]);
+  let total = 0, end = -Infinity;
+  for (const [a, b] of spans) {
+    if (b <= end) continue;
+    total += b - Math.max(a, end);
+    end = b;
+  }
+  return Math.round(total / 60_000);
+}
+
+/**
+ * Does the day's work fit? `free` is the focus left once meetings are taken out of the day's capacity (never below
+ * zero), `over` the minutes of work that don't fit in it (0 when everything fits), `fill` the load bar, 0 to 100.
+ */
+export function focusFit(capMinutes: number, meetings: number, work: number): { free: number; over: number; fill: number } {
+  const free = Math.max(0, capMinutes - Math.max(0, meetings || 0));
+  return { free, over: Math.max(0, work - free), fill: free > 0 ? Math.min(100, (work / free) * 100) : work > 0 ? 100 : 0 };
 }

@@ -1,7 +1,7 @@
 // Meetings (lib/meetings.ts): which text becomes a join link, and which events count as upcoming.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { joinLink, meetingLink, upcomingMeetings } from "../lib/meetings.ts";
+import { focusFit, joinLink, meetingLink, meetingMinutes, upcomingMeetings } from "../lib/meetings.ts";
 
 test("Meet, Zoom, Teams, Webex and Whereby links are found in a URL, a location or a description", () => {
   assert.deepEqual(joinLink("https://meet.google.com/abc-defg-hij"), { url: "https://meet.google.com/abc-defg-hij", service: "Meet" });
@@ -72,4 +72,41 @@ test("upcoming: an event past midnight is listed once, on its first day; the sam
   ], NOW);
   assert.deepEqual(list.map((e) => [e.date, e.calendar]), [["2026-10-14", 0], ["2026-10-14", 1]]);
   assert.deepEqual(upcomingMeetings([], NOW), []);
+});
+
+// A day from 04:00Z to 04:00Z the next day (midnight to midnight four hours west of UTC).
+const D0 = Date.parse("2026-10-14T04:00:00.000Z"), D1 = Date.parse("2026-10-15T04:00:00.000Z");
+const m = (start, end, o = {}) => ({ start: `2026-10-${start}:00.000Z`, end: `2026-10-${end}:00.000Z`, allDay: false, ...o });
+
+test("meeting minutes: timed events add up; all-day, free and focus-plan events don't count", () => {
+  assert.equal(meetingMinutes([], D0, D1), 0);
+  assert.equal(meetingMinutes([m("14T13:00", "14T14:00"), m("14T16:00", "14T16:45")], D0, D1), 105);
+  assert.equal(meetingMinutes([m("14T13:00", "14T14:00"), m("14T00:00", "15T00:00", { allDay: true }), m("14T15:00", "14T17:00", { busy: false })], D0, D1), 60);
+  assert.equal(meetingMinutes([m("14T13:00", "14T14:00", { busy: true })], D0, D1), 60);
+});
+
+test("meeting minutes: overlapping meetings are counted once", () => {
+  assert.equal(meetingMinutes([m("14T13:00", "14T14:00"), m("14T13:30", "14T14:30")], D0, D1), 90, "partial overlap");
+  assert.equal(meetingMinutes([m("14T13:00", "14T15:00"), m("14T13:30", "14T14:00")], D0, D1), 120, "one inside the other");
+  assert.equal(meetingMinutes([m("14T13:00", "14T14:00"), m("14T13:00", "14T14:00")], D0, D1), 60, "the same slot in two calendars");
+  assert.equal(meetingMinutes([m("14T13:00", "14T14:00"), m("14T14:00", "14T15:00")], D0, D1), 120, "back to back");
+  assert.equal(meetingMinutes([m("14T16:00", "14T17:00"), m("14T13:00", "14T13:30"), m("14T13:15", "14T16:30"), m("14T20:00", "14T20:30")], D0, D1), 270, "a chain, given out of order");
+});
+
+test("meeting minutes: clipped to the day", () => {
+  assert.equal(meetingMinutes([m("14T03:00", "14T05:00")], D0, D1), 60, "started the evening before");
+  assert.equal(meetingMinutes([m("15T03:00", "15T06:00")], D0, D1), 60, "runs past midnight");
+  assert.equal(meetingMinutes([m("13T12:00", "16T12:00")], D0, D1), 24 * 60, "covers the whole day");
+  assert.equal(meetingMinutes([m("13T12:00", "14T04:00"), m("15T04:00", "15T05:00")], D0, D1), 0, "ends as the day starts, starts as it ends");
+  assert.equal(meetingMinutes([m("14T14:00", "14T13:00"), { start: "nope", end: "nope", allDay: false }], D0, D1), 0, "backwards or unreadable times");
+});
+
+test("focus fit: meetings come out of the day's focus, and the work is measured against what is left", () => {
+  assert.deepEqual(focusFit(360, 0, 180), { free: 360, over: 0, fill: 50 });
+  assert.deepEqual(focusFit(360, 120, 240), { free: 240, over: 0, fill: 100 }, "exactly fits: no warning");
+  assert.deepEqual(focusFit(360, 120, 300), { free: 240, over: 60, fill: 100 }, "fits the day, not what meetings leave");
+  assert.deepEqual(focusFit(360, 500, 60), { free: 0, over: 60, fill: 100 }, "a day of meetings leaves nothing");
+  assert.deepEqual(focusFit(360, 500, 0), { free: 0, over: 0, fill: 0 }, "nothing due: nothing to warn about");
+  assert.deepEqual(focusFit(360, NaN, 90), { free: 360, over: 0, fill: 25 });
+  assert.deepEqual(focusFit(360, -30, 90), { free: 360, over: 0, fill: 25 });
 });
