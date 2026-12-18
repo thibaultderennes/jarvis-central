@@ -28,7 +28,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
       <div className="hello">
         <div>
           <h1 className="page"><Glyph n="week" />Week of {fmtDate(w, { month: "long", day: "numeric" })}</h1>
-          <p className="sub">Overdue work first, then the week: each day shows its appointments, what&apos;s due (critical first) and your todos, with the load against a day of focus. Drag todos between days.</p>
+          <p className="sub">Overdue work first, then the week: each day shows its appointments, the checklist items due or planned that day (with their plan block) and your personal todos, with the load against a day of focus. Drag todos between days.</p>
         </div>
         <HeaderVec n="week" />
         <nav className="daynav" aria-label="Change week">
@@ -55,7 +55,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
             </div>
             <div className="pb" style={{ borderLeft: "1px solid var(--line-2)" }}>{plan.notes_md ? <Markdown>{plan.notes_md}</Markdown> : <span className="due">No notes</span>}</div>
           </div>
-        ) : <div className="empty">No plan for this week yet. {cap(PLAN_WHEN)} your Mac looks at what&apos;s due, estimates each item, and fits it around your calendar. The blocks land here as todos and in a &ldquo;Jarvis · work plan&rdquo; Google Calendar.</div>}
+        ) : <div className="empty">No plan for this week yet. {cap(PLAN_WHEN)} your Mac looks at what&apos;s due, estimates each item, and fits it around your calendar. Each block shows on its day here, next to its checklist item, and in a &ldquo;Jarvis · work plan&rdquo; Google Calendar.</div>}
       </section>
       <Board mode="week" days={days} {...data} />
       <LogOpen kind="calendar_view" page="/week" id={w} detail={{ via: "week", week: w }} />

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import * as D from "@/lib/data";
 import { getEvents, calendarConfigured } from "@/lib/calendar";
+import { daysWork } from "@/lib/board";
 import { computeNeeds, type Need } from "@/lib/needs";
 import { addDays, daysBetween, fmtDate, isoInTZ, mondayOf, today, TZ } from "@/lib/time";
 import { cap, REVIEW_WHEN } from "@/lib/instance";
@@ -32,8 +33,9 @@ export function makeCtx(q: { w?: string; bucket?: string; proj?: string }) {
   return {
     t, q, base,
     todayCal: once(() => getEvents(t, t)),
-    todos: once(() => D.getTodos(t, t)),
-    week: once(() => Promise.all([getEvents(t, addDays(t, 6)), D.getTodos(t, addDays(t, 6))])),
+    // What each day lists and counts (checklist items + personal todos), from the same source as Today and Week.
+    day: once(async () => (await daysWork(t, t)).days[t]),
+    week: once(() => Promise.all([getEvents(t, addDays(t, 6)), daysWork(t, addDays(t, 6))])),
     timeline: once(() => timelineData({ shift: Number(q.w) || 0 })),
     insights: once(() => D.insights()),
     sprints: once(() => D.getSprints({ from: mondayOf(t), to: addDays(mondayOf(t), 6) }).catch(() => [] as D.Sprint[])),
@@ -202,18 +204,19 @@ async function timeline(c: Ctx) { return <Timeline data={await c.timeline()} />;
 async function milestones(c: Ctx) { return <MilestoneList data={await c.timeline()} />; }
 
 async function calendar(c: Ctx) {
-  const [[cal, todos], { byId }] = await Promise.all([c.week(), c.base()]);
-  if (!calendarConfigured() && !todos.length) return <div className="empty">Connect a calendar (SETUP.md, Calendars) to see the week here.</div>;
+  const [[cal, work], { byId }] = await Promise.all([c.week(), c.base()]);
+  if (!calendarConfigured() && !Object.values(work.days).some((d) => d.total)) return <div className="empty">Connect a calendar (SETUP.md, Calendars) to see the week here.</div>;
   const days = Array.from({ length: 7 }, (_, i) => addDays(c.t, i));
   return (
     <ul className="dweek">
       {days.map((d) => {
-        const ev = cal.events.filter((e) => e.date === d), td = todos.filter((x) => x.date === d);
+        const ev = cal.events.filter((e) => e.date === d), td = work.days[d];
+        const names = [...td.open, ...td.done].map((r) => `${r.item.title}${byId[r.item.project_id] ? ` (${byId[r.item.project_id].name})` : ""}`).concat(td.personal.map((x) => x.title));
         return (
           <li key={d} className={d === c.t ? "cur" : undefined}>
             <span className="dd">{d === c.t ? "Today" : new Date(d + "T12:00:00Z").toLocaleDateString("en-CA", { timeZone: "UTC", weekday: "short", day: "numeric" })}</span>
             <span className="de">{ev.length ? ev.slice(0, 3).map((e) => `${e.allDay ? "" : (e.startTime || "") + " "}${e.title}`).join(" · ") : <span className="due">No events</span>}{ev.length > 3 ? ` +${ev.length - 3}` : ""}</span>
-            <span className="due" title={td.map((x) => `${x.title}${x.project_id && byId[x.project_id] ? ` (${byId[x.project_id].name})` : ""}`).join("\n")}>{td.length ? `${td.filter((x) => x.done).length}/${td.length} todos` : ""}</span>
+            <span className="due" title={names.join("\n")}>{td.total ? `${td.nDone}/${td.total} done` : ""}</span>
           </li>
         );
       })}

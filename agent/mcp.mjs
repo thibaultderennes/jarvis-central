@@ -17,7 +17,7 @@ const schema = (properties, required = []) => ({ type: "object", properties, req
 export const TOOLS = [
   {
     name: "jarvis_overdue",
-    description: "Open checklist items due today or earlier (overdue first, critical first), and the owner's unticked todos from the last 14 days up to today, with the ids the tick tools take.",
+    description: "Open checklist items due today or earlier (overdue first, critical first), and the owner's unticked personal todos from the last 14 days up to today, with the ids the tick tools take.",
     inputSchema: schema({ project: str("Only this project id (default: every project)"), owner: str("Only items with this owner", { enum: ["founder", "claude", "both"] }) }),
     annotations: { readOnlyHint: true },
   },
@@ -74,7 +74,8 @@ export function makeTools({ api = realApi, today = todayTZ } = {}) {
         .filter((i) => (i.status === "todo" || i.status === "doing") && i.due && i.due <= d && (!owner || i.owner === owner))
         .sort((a, b) => a.due.localeCompare(b.due) || (b.critical ? 1 : 0) - (a.critical ? 1 : 0));
       const late = due.filter((i) => i.due < d), now = due.filter((i) => i.due === d);
-      const open = todos.filter((t) => !t.done && (!project || t.project_id === project))
+      // Personal todos only: a todo linked to a checklist item is that item's pin to a day, and the item is listed above.
+      const open = todos.filter((t) => !t.done && !t.item_id && (!project || t.project_id === project))
         .sort((a, b) => a.date.localeCompare(b.date) || (a.sort ?? 0) - (b.sort ?? 0));
       const L = [`Today is ${d}.`, "", `## Overdue items (${late.length})`, ...(late.length ? late.map((i) => itemLine(i, d)) : ["None."]),
         "", `## Items due today (${now.length})`, ...(now.length ? now.map((i) => itemLine(i, d)) : ["None."]),

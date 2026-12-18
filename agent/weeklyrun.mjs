@@ -79,3 +79,28 @@ export function missedWeeklyRun({ today, nowMinutes, sched, lastRun }) {
   if (back === 0 && nowMinutes < sched.hour * 60 + sched.minute + 30) return null; // give the scheduled run its half hour
   return lastRun && lastRun >= slot ? null : slot;
 }
+
+/**
+ * A week of work, counted on checklist items: work is items, todos are personal tasks. `items`: every item of the
+ * active projects ({project_id, id, status, due, owner}); `todos`: the week's todos. Returns
+ *   yours    {due, done, share}: items due from..to that you own or share (not Claude's alone, not cancelled) and how
+ *            many are done; share is null when nothing was due. This is the north-star number (PRD, Success metrics);
+ *   all      the same over every owner; perProject {id: {due, done}} over every owner; perDay [{date, due, done,
+ *            personal, personalDone}];
+ *   personal {planned, done}: todos with no linked item. A todo linked to an item is never counted: its item is, once.
+ */
+export function weekWork({ items = [], todos = [], from, to }) {
+  const due = items.filter((i) => i.status !== "cancelled" && i.due && i.due >= from && i.due <= to);
+  const tally = (xs) => { const done = xs.filter((i) => i.status === "done").length; return { due: xs.length, done, share: xs.length ? done / xs.length : null }; };
+  const personal = todos.filter((t) => !t.item_id && t.date && t.date >= from && t.date <= to);
+  const perProject = {};
+  for (const i of due) { const a = (perProject[i.project_id] ||= { due: 0, done: 0 }); a.due++; if (i.status === "done") a.done++; }
+  const perDay = [];
+  for (let d = from; d <= to; d = ymdShift(d, 1)) {
+    const xs = due.filter((i) => i.due === d), ps = personal.filter((t) => t.date === d);
+    perDay.push({ date: d, due: xs.length, done: xs.filter((i) => i.status === "done").length, personal: ps.length, personalDone: ps.filter((t) => t.done).length });
+  }
+  return { yours: tally(due.filter((i) => i.owner !== "claude")), all: tally(due), perProject, perDay, personal: { planned: personal.length, done: personal.filter((t) => t.done).length } };
+}
+/** "5 of 12 (42%)", or "none due". */
+export const shareLine = (t) => (t.due ? `${t.done} of ${t.due} (${Math.round(t.share * 100)}%)` : "none due");

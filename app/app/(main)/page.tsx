@@ -69,7 +69,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ t
 
 /** The Now rail: one sentence for the next thing (oldest "Needs you" row, else the top of the overdue queue), today as a line, one summary line. */
 async function nowRail(c: ReturnType<typeof makeCtx>) {
-  const [b, cal, todos] = await Promise.all([c.base(), c.todayCal(), c.todos()]);
+  const [b, cal, day] = await Promise.all([c.base(), c.todayCal(), c.day()]);
   const { needs, byId, topIds, live, projects } = b;
   const open = live.filter(D.isOpen);
   const overdue = overdueQueue(open, c.t);
@@ -83,14 +83,14 @@ async function nowRail(c: ReturnType<typeof makeCtx>) {
   const next = n ? { text: <>{verb[n.kind]} <b>{n.title}</b></>, p: n.project_id ? byId[n.project_id] : null, href: n.href, action: n.action, why: `waiting ${Math.max(0, daysBetween(n.at.slice(0, 10), c.t))} d` }
     : o ? { text: <>Finish <b>{o.title}</b></>, p: byId[o.project_id], href: `/p/${o.project_id}#item-${o.id}`, action: "Open", why: `due ${fmtDate(o.due!)}` } : null;
 
-  // Today as a line: timed events and timed todos, with "now" placed among them.
+  // Today as a line: timed events, the plan's blocks for open items and timed personal todos, with "now" placed among them.
   type Mark = { time: string; text: string; past: boolean };
   const marks: Mark[] = [
     ...cal.events.filter((e) => !e.allDay && e.startTime).map((e) => ({ time: e.startTime!, text: e.title, past: (e.endTime || e.startTime!) < now })),
-    ...todos.filter((x) => x.time && !x.done).map((x) => ({ time: x.time!, text: x.title, past: x.time! < now })),
+    ...day.blocks.filter((x) => x.status !== "done").map((x) => ({ time: x.start, text: x.title, past: x.end < now })),
+    ...day.personal.filter((x) => x.time && !x.done).map((x) => ({ time: x.time!, text: x.title, past: x.time! < now })),
   ].sort((x, y) => x.time.localeCompare(y.time));
   const before = marks.filter((m) => m.past).slice(-1), after = marks.filter((m) => !m.past).slice(0, 3);
-  const done = todos.filter((x) => x.done).length;
 
   return (
     <section className="nowrail" aria-label="Now">
@@ -103,7 +103,7 @@ async function nowRail(c: ReturnType<typeof makeCtx>) {
       </div>
       <ol className="nr-day" aria-label="Today">
         {before.map((m) => <li key={"b" + m.time + m.text} className="past"><span className="t">{m.time}</span>{m.text}</li>)}
-        <li className="cur"><span className="t">now</span><Link href="/today"><b>{done} of {todos.length}</b> on today&apos;s list</Link></li>
+        <li className="cur"><span className="t">now</span><Link href="/today"><b>{day.nDone} of {day.total}</b> on today&apos;s list</Link></li>
         {after.map((m) => <li key={"a" + m.time + m.text}><span className="t">{m.time}</span>{m.text}</li>)}
         {!marks.length && <li className="past"><span className="t" />{calendarConfigured() ? (cal.error ? "Calendar unavailable right now" : "No more events today") : "Connect a calendar to see today here"}</li>}
       </ol>

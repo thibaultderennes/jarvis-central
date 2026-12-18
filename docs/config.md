@@ -25,8 +25,8 @@ re-run it and redeploy after changing those.
 | `planner.adapt_min_todos` | `3` | Most tasks an idle project gets under `planner.adapt: "apply"`. |
 | `planner.rollover` | `true` | Daily roll-forward: once a day the worker carries unfinished work to the top of today instead of letting it slip. See [Daily roll-forward](#daily-roll-forward). `false` = off. |
 | `planner.rollover_at` | `"04:00"` | Earliest local time the roll-forward runs (the first worker pass after it, once a day). |
-| `planner.rollover_max_per_day` | `5` | Most todos carried into one day, so one bad day doesn't bury the next. |
-| `planner.rollover_flag_after` | `3` | A todo carried this many times and still not done is parked in Someday instead, and its checklist item is flagged "check: re-scope". |
+| `planner.rollover_max_per_day` | `5` | Most items and personal todos carried into one day, so one bad day doesn't bury the next. |
+| `planner.rollover_flag_after` | `3` | An item carried this many times and still not done is flagged "check: re-scope" instead of carried again; a personal todo carried that often is parked in Someday. |
 | `reviews.run` | Monday 05:00 | When the weekly reviews start. A project whose Settings say "every N days" with N other than 7 is skipped here: the worker reviews it when it's due (checked hourly), over its last N days. Settings → Run now reviews one project straight away. |
 | `reviews.advisors` | `["ceo","cmo","po"]` | Which advisors review each active project. |
 | `reviews.stance` | sceptical | Instruction given to every advisor about how hard to push back. |
@@ -73,16 +73,25 @@ The Sunday planner fills next week; the daily roll-forward (`agent/rollover.mjs`
 the first worker pass after `planner.rollover_at` on a work day (`planner.work_days`, or every day when
 `planner.weekends` is `always`), it looks back 14 days:
 
-- **What qualifies.** Undone todos dated before today, and open checklist items (to do or in progress) due today or
-  earlier that you own and that have no undone todo anywhere (past, today, later or Someday). Left alone: done and
-  cancelled items and their todos, Someday todos, Claude's items, and projects with "Plan into my calendar" off.
-- **Order.** Critical first, then most days overdue (from the day it was first meant for, or the item's due date),
-  then the item's priority, then its old day and position.
+Work is checklist items and todos are personal tasks, so it carries both, each in its own way. It never creates a
+todo and never changes an item's status, owner or due date.
+
+- **What qualifies.** Open checklist items due before today that you own or share, and undone personal todos (not
+  linked to an item) dated before today. Left alone: items due today, in progress or with a plan block today (Today
+  lists them anyway), items you pinned to today or a later day, done and cancelled items, Someday todos, Claude's
+  items, todos linked to an item (the item carries, not its todo), and projects that are paused or have "Plan into my
+  calendar" off.
+- **Order.** Critical first, then most days overdue (from the item's due date, or the day a todo was first meant
+  for), then the item's priority, then its old day and position.
 - **Caps.** At most `planner.rollover_max_per_day` carry into a day (including any that already rolled in today), and
-  never past `planner.max_focus_minutes_per_day` of load, counted like the Today load bar (a todo linked to an item
-  weighs its estimate, 60 min when unknown). What doesn't fit stays on its day and is first in line tomorrow.
-- **Placement.** At the top of today, untimed. Each carry adds one to the todo's carry count.
-- **Repeats.** A todo carried `planner.rollover_flag_after` times and still not done is parked in Someday instead, and
-  its checklist item gets the "check: re-scope" flag with a note: split it, give it a realistic date, or cancel it.
+  never past `planner.max_focus_minutes_per_day` of load, counted like the Today load bar (each open item on today's
+  list weighs its estimate, 60 min when unknown; personal todos weigh nothing). What doesn't fit waits and is first
+  in line tomorrow; Today names it in "late tasks waiting".
+- **Placement.** A carried item shows on Today's list that day, marked "carried over" (kept in `rollover.today` on the
+  site; its due date stays, so it is still overdue everywhere else). A carried todo moves to the top of today, untimed.
+- **Repeats.** Each carry adds one to the item's or the todo's carry count. An item carried
+  `planner.rollover_flag_after` times and still not done is no longer carried: it gets the "check: re-scope" flag with
+  a note (split it, give it a realistic date, or cancel it) and stays in Today's Overdue panel. A todo carried that
+  often is parked in Someday.
 - **Safe to re-run.** A second run the same day changes nothing. `node agent/rollover.mjs --dry-run` shows what today's
   run would do; `--date YYYY-MM-DD` pretends it's another day.

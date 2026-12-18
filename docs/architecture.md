@@ -9,10 +9,11 @@
    - `plan.mjs` weekly (default Sunday 17:00): plans next week around the calendar, sized from the last 2 weeks
      (`planner.adapt`, `agent/adapt.mjs`: planned vs done per project and an hours check in the plan notes; `apply` caps idle projects).
    - `rollover.mjs` daily, from the worker (first pass after `planner.rollover_at` on a work day, stamped in the cache):
-     undone todos from the last 14 days and open items you own due today or earlier with no todo go to the top of today,
+     overdue open items you own or share are carried onto Today as items (listed in kv `rollover.today`, never as
+     todos; status, owner and due date untouched) and undone personal todos from the last 14 days move to the top of today,
      critical → days overdue → priority, at most `planner.rollover_max_per_day` and within `max_focus_minutes_per_day`;
-     a todo carried `planner.rollover_flag_after` times is parked in Someday and its item flagged (`refine: 'flagged'`,
-     `refine_note` starting `Re-scope:`, shown as "check: re-scope"). Pure logic in `rollForward()`, tested in
+     an item carried `planner.rollover_flag_after` times is flagged instead (`refine: 'flagged'`, `refine_note` starting
+     `Re-scope:`, shown as "check: re-scope"), a todo carried that often is parked in Someday. Pure logic in `rollForward()`, tested in
      `app/test/rollover.test.mjs`; `node agent/rollover.mjs --dry-run [--date D] [--fixture F]`. Rule: `docs/config.md`.
    - `weekly.mjs` weekly (default Monday 05:00): advisor reviews per project, recap, coaching, Jarvis usage review
      (fed the week's click aggregate from `GET /api/agent/usage`), then prunes click events past `usage.retention_days`.
@@ -168,8 +169,8 @@ JARVIS_AGENT_TOKEN=<64 hex chars>
 - `kv(key pk, value jsonb, updated_at)` — `worker.heartbeat`, `dashboard.layout` (Home's box layout per tab), `weekly.heartbeat`, `prefs` (`{show_done_default, finance_currency}`, the Admin page),
   `inbox.digest_at` (`{at, by}`: where the From Claude digest was last cleared, for all and per project),
   `economics.<project id>` (`{project_id, file, sha, synced_at, error, error_at, data}`, see `unit-economics.md`),
-  `rollover.today` (`{date, workday, carried, load: {before, after, cap}, waiting: [{title, key, critical, overdue, reason}]}`: what
-  the morning roll-forward couldn't fit; Today shows it on that date only),
+  `rollover.today` (`{date, workday, carried, load: {before, after, cap}, items: [{key, title, critical, overdue}], counts: {"project/item": carries}, waiting: [{title, key, critical, overdue, reason}]}`:
+  the overdue items the morning roll-forward carried onto that date (Today lists them that day only), how often each was carried, and what it couldn't fit),
   `projects.rescan` (`{status 'queued'|'running'|'done'|'failed', requested_at, started_at?, finished_at?, proposed?: [project payload + folder], archived?, total?, error?}`;
   approving or declining a proposal removes it from `proposed`),
   `projects.setup` (`{<project id>: {status 'queued'|'running'|'done'|'failed', at, trigger, missing, handled, docs, head, message_id?, pr_url?, review_id?, error?}}`:
@@ -276,7 +277,16 @@ title contain every word (case- and accent-insensitive, archived projects left o
 
 ## Week plans
 - `week_plans(week_start pk, blocks jsonb, unscheduled jsonb, notes_md, version, synced_version, synced_at, synced_count, force_resync)`.
-  Saving a plan replaces that week's planner-made todos (`todos.source = 'plan'`, done ones kept) and bumps `version`.
+  Saving a plan bumps `version` and creates no todos: a block is calendar time for a checklist item, and Today, Week and
+  Home show the item on the block's day (`app/lib/today.ts`). Undone todos an earlier planner made for that week
+  (`todos.source = 'plan'`) are removed; done ones are kept.
+- **A day's list** (`app/lib/today.ts` `dayList`, read through `app/lib/board.ts` `daysWork`): the checklist items due that
+  day, in progress (today only, not Claude's alone), carried in by the roll-forward (today only), given a plan block or
+  pinned to the day, plus personal todos (no linked item). One source for Today, Week, the sidebar badge and Home, so an
+  item counts once everywhere. A todo linked to an item is only its pin to a day (`pinItem`: "+ Today", a drag onto a
+  day, or a work todo from before items replaced them) and shows as the item. The only item writes from these pages are `finishItem`
+  (done), `reopenItem` (back to to do), a due date and the pin: none can set an item in progress, because in progress
+  on an item Claude owns or shares queues a build.
 - `GET /api/agent/plan?week=` / `POST /api/agent/plan {week_start, blocks, unscheduled, notes_md, force?}`; `GET/PUT /api/agent/kv`.
 - `GET /api/cal/plan` (calendar token): the plan for the current week, or next week on Sundays; the Apps Script
   rewrites a week only when `is_sunday` (true on Sundays, or after `plan.mjs --force`).
@@ -285,7 +295,7 @@ title contain every word (case- and accent-insensitive, archived projects left o
 ## Site pages
 - `/` Home (0.7.3): one page, three tabs, `?tab=overview|timeline|stats` (`/timeline` and `/stats` redirect there,
   keeping `?w=`, `?bucket=`, `?proj=`). The **Now rail** above every tab: the next thing (the oldest Needs you row,
-  else the most overdue item), today's timed events and todos with "now" among them, one summary line. Under it (and atop
+  else the most overdue item), today's timed events, plan blocks and timed personal todos with "now" among them, one summary line. Under it (and atop
   the Inbox) **From Claude**: what Claude finished since you last looked, one line per conversation grouped by project,
   Needs you left out (`lib/fromClaude.ts`); "Got it" per project or for all moves the mark in kv `inbox.digest_at`
   (`{at, by: {project id | "_": time}}`), and it never looks back more than 7 days. The sidebar's Inbox count leaves

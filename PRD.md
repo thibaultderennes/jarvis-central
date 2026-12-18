@@ -100,7 +100,7 @@ Jarvis reads this table: each row becomes a deadline on the dashboard.
 ## Success metrics
 - **North star: weekly active use by the owner.** Count the weeks in a row in which the owner both:
   - acts on the Monday review (opens it and closes or creates at least one item it names), and
-  - finishes at least 50% of the todos the planner put on their days.
+  - finishes at least 50% of the checklist items due that week (theirs or shared with Claude; the Monday recap reports the share).
 
   Target: 4 weeks in a row by 2026-11-27. The first measured week finished far below 50%, so the planner fix in Scope item 4 comes first.
 - **1.0 gate:** at least one install by someone other than the owner completes setup in 45 minutes or less, by 2026-11-27.

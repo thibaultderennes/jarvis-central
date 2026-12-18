@@ -54,13 +54,51 @@ and calendar events in the same column as the work (Things, Sunsama).
 Load counts an item once even when it is both due that day and on the list as a todo. Personal todos without a
 linked item count as zero minutes: they have no estimate, and inventing one would make every day look full.
 
+## Work is checklist items; todos are personal tasks
+Decided 14 Oct 2026, replacing the "day's todos, then due items" list above. A work todo was a second copy of a
+checklist item: it could be ticked, moved and counted apart from the item, and the planner made one per calendar block.
+Now there is one thing to tick.
+
+**What a day lists** (`app/lib/today.ts`, the one source for Today, Week, the sidebar badge and Home):
+- checklist items **due** that day;
+- on today only, items **in progress** that you own or share (Claude's own in-progress items are builds, not your work);
+- on today only, overdue items the morning roll-forward **carried over** (a handful, by priority, within the day's
+  caps). Every other overdue item is in the Overdue panel on Today and the Overdue strip on Week, as before;
+- items the week's plan gave a **calendar block** that day, or that you pinned to the day with + Today or a drag;
+- **personal todos**: anything you type in the quick add. They are the only rows you can reorder, rename or park in
+  Someday.
+
+An item is one row and one count on a day whatever the number of reasons it is there. Ticking it marks the item done,
+on the project page too; unticking sets it back to to do.
+
+**Nothing on Today or Week starts an item.** In progress on an item Claude owns or shares is the go for the worker to
+build it, so that go is given only on the project page (Start). + Today and a drag onto a day pin the item to that day:
+the pin is a todo linked to the item, shown as the item, and it changes neither the item's status nor its due date.
+→ on a due or carried row moves the due date; on a pinned row it moves the pin; × takes a pin off the day. The first
+attempt at this change set an item in progress from + Today, and so could start a Claude build by accident: the day
+pages now go through `finishItem`, `reopenItem` and `pinItem` (`app/lib/actions.ts`), none of which can write in
+progress, and `app/test/today.test.mjs` checks it.
+
+**The planner and the roll-forward make no todos.** The Sunday plan's blocks are calendar time: they show on the Today
+agenda, in front of their item on each Week day (start–end), and on Home's "today as a line". The roll-forward carries
+overdue items as items (see `docs/config.md`, Daily roll-forward) and only moves personal todos.
+
+**Work todos from before the change** are not migrated or deleted: a todo linked to an item shows as that item on the
+todo's day, counted once. A todo whose item no longer exists stays a plain todo.
+
+**Counts.** "N of M done" on Today, the sidebar's Today badge, Home's "N of M on today's list" and week box, and each
+Week day's count and load bar all come from the same per-day list, so they include items and agree. The Monday recap
+reports the share of checklist items due that week that got done (the PRD's north-star number), with personal todos
+apart; the planner's "planned X, done Y" per project counts the items the last two plans gave blocks to.
+
 ## What each page shows and leaves out
 
-Today shows: the list with its load, the agenda, and (folded) overdue, plan leftovers, the next two weeks and
+Today shows: the list (checklist items first, then personal todos) with its load, the agenda, and (folded) overdue, plan leftovers, the next two weeks and
 Someday. It leaves out: dragging backlog items onto the list (use + Today), dragging todos into Someday (use ↓),
 habits, and anything without a due date that is not in progress.
 
-Week shows: the Sunday plan summary; the overdue strip; seven days with events, due items, todos and load; the
+Week shows: the Sunday plan summary; the overdue strip; seven days with events, the day's checklist items (with their
+plan block's time), personal todos and load; the
 backlog. It leaves out: multi-week views, and a re-flow of the plan when a day is over capacity (the planner
 runs on Sunday; the bar tells you to move something by hand).
 

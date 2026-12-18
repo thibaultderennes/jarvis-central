@@ -17,8 +17,8 @@ API contract: `../docs/architecture.md`.
 | `milestones.mjs` | Milestones moved on the Timeline → the new date written into that PRD.md row (file only, no commit); the worker runs it every pass, `sync` and plans before reading the PRD |
 | `audits.mjs` | Mirrors each project's security audit reports (`audits.dir`, default `docs/audits/*.md`) to the project page's Docs and reviews (Security audits); `sync [--project id] [--dry-run]` runs it by hand |
 | `inbox.mjs` | Marks FYI inbox replies (refine/comment notes, plain answers) treated once opened `inbox.auto_treat_fyi_days` ago; the worker runs it hourly, `auto-treat [--dry-run]` by hand |
-| `plan.mjs` | Weekly planner: estimates open items, packs them around your calendar → todos + calendars |
-| `rollover.mjs` | Daily roll-forward: unfinished todos and overdue items back to the top of today by priority, within the day's caps; the worker runs it once a day (rule in `docs/config.md`) |
+| `plan.mjs` | Weekly planner: estimates open items, packs them around your calendar → the week plan + calendars (no todos: Today and Week show the items) |
+| `rollover.mjs` | Daily roll-forward: overdue checklist items (as items, never todos) and unfinished personal todos back onto today by priority, within the day's caps; the worker runs it once a day (rule in `docs/config.md`) |
 | `weekly.mjs` | Weekly reviews: CEO / CMO / PO advisors per project + synthesis, recap, "working with AI" coaching, Jarvis usage |
 | `preflight.mjs` | Checks before the scheduled jobs spend anything: website reachable, Claude signed in (one Needs-you message if not), and the worker's catch-up for a Monday run that never started |
 | `advisors.mjs` | Persona lookup and advisor prompts |

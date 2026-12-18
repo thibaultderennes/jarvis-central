@@ -619,7 +619,8 @@ export async function insights(project?: string): Promise<{ projects: Insight[];
   const [projects, items, ev, td, ms] = await Promise.all([
     getProjects(), getItems(),
     sql()`select project_id, field, old, new, at from item_events where at >= ${from}::date - 1`,
-    sql()`select done_at from todos where done and done_at >= ${from}::date - 1`,
+    // Personal todos only: a todo linked to an item is ticked with it, and the item is already counted as done.
+    sql()`select done_at from todos where done and item_id is null and done_at >= ${from}::date - 1`,
     sql()`select created_at from messages where created_at >= ${from}::date - 1`,
   ]);
   const out: Insight[] = [];
