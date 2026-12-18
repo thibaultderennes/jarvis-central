@@ -327,9 +327,9 @@ async function runSetup({ message, project, dir, trigger, reason, isNew, log, re
   const builds = W.allow_build !== false;
   const repo = repoInfo(dir);
   const shortId = message.id.replace(/-/g, "").slice(0, 8);
-  let wt = null, branch = null, pr_url = null, commits = 0, writeNote = "";
+  let wt = null, branch = null, hooks = null, pr_url = null, commits = 0, writeNote = "";
   if (repo && builds) {
-    try { ({ wt, branch } = makeWorktree(project, repo, shortId, `jarvis/setup-${project.id}`)); }
+    try { ({ wt, branch, hooks } = makeWorktree(project, repo, shortId, `jarvis/setup-${project.id}`)); }
     catch (e) { log("setup worktree failed", e.message); writeNote = `The branch could not be made (${e.message.split("\n")[0]}), so the drafts are only proposed below.`; }
   }
   const canCreate = builds && (!!wt || !repo);
@@ -349,8 +349,10 @@ async function runSetup({ message, project, dir, trigger, reason, isNew, log, re
   }
   if (wt) {
     const body = `${out.headline || "Project setup"}\n\n${(out.summary_md || "").slice(0, 6000)}\n\nNew files only; nothing the owner wrote was changed.`;
-    try { ({ pr_url, commits } = finishWorktree(repo, wt, branch, body)); }
+    let hookBlock = null;
+    try { ({ pr_url, commits, hooks: hookBlock } = finishWorktree(repo, wt, branch, body, "", hooks)); }
     catch (e) { log("setup push/PR failed", e.message); writeNote = `The branch \`${branch}\` has the drafts but the PR could not be opened: ${e.message.split("\n")[0]}`; }
+    if (hookBlock) { log("setup: git hooks changed by the run, nothing pushed", hookBlock.names.slice(0, 6)); writeNote = hookBlock.note; }
   }
 
   // Checklist: questions → decide items for the founder; work → items; anything still unhandled → a critical item.
