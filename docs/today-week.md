@@ -61,14 +61,59 @@ day.") and Week names the days. The maths is `meetingMinutes` and `focusFit` in 
 Load counts an item once even when it is both due that day and on the list as a todo. Personal todos without a
 linked item count as zero minutes: they have no estimate, and inventing one would make every day look full.
 
+## Work is checklist items; todos are personal tasks
+Decided 14 Oct 2026, replacing the "day's todos, then due items" list above. A work todo was a second copy of a
+checklist item: it could be ticked, moved and counted apart from the item, and the planner made one per calendar block.
+Now there is one thing to tick.
+
+**What a day lists** (`app/lib/today.ts`, the one source for Today, Week, the sidebar badge and Home):
+- checklist items **due** that day;
+- on today only, items **in progress** that you own or share (Claude's own in-progress items are builds, not your work);
+- items the week's plan gave a **calendar block** that day;
+- **personal todos**: anything you type in the quick add. They are the only rows you can reorder, rename or park in
+  Someday.
+
+**Overdue items are in the Overdue panel only** (Today) and the Overdue strip (Week), every one of them, critical
+first. They are not copied onto the day's list and not counted in its "N of M": the panel has its own count, and the
+sidebar shows late items per project. To work on one today, give it today's date from the panel.
+
+An item is one row and one count on a day whatever the number of reasons it is there. Ticking it marks the item done,
+on the project page too; unticking sets it back to to do.
+
+**Nothing on Today or Week starts an item.** In progress on an item Claude owns or shares is the go for the worker to
+build it, so that go is given only on the project page (Start). The first attempt at this change set an item in
+progress from + Today, and so could start a Claude build by accident. The day pages now tick through `finishItem` and
+`reopenItem` (`app/lib/actions.ts`), which cannot write in progress, and `app/test/today.test.mjs` checks it.
+
+**+ Today and a drag onto a Week day set the item's due date to that day.** No todo is made for an item anywhere. The
+change goes through the same path as a re-date on the project page, so it is in the item's history and the activity
+log. The Monday review calls a due-date change a slip when the new date is later than the old one: pulling an item
+forward to today is not a slip; + Today on an item that was already overdue is one. → on a due row moves the due date
+to the next day.
+
+**The planner and the roll-forward make no todos.** The Sunday plan's blocks are calendar time: they show on the Today
+agenda, in front of their item on each Week day (start–end), and on Home's "today as a line". The roll-forward only
+moves personal todos (see `docs/config.md`, Daily roll-forward); it no longer flags an item "check: re-scope", since
+it no longer carries items. Flags set before stay until you clear them.
+
+**Work todos from before the change** are not migrated or deleted: a todo linked to an item shows as that item on the
+todo's day, counted once (→ moves that todo, × takes it off the day). A todo whose item no longer exists stays a
+plain todo.
+
+**Counts.** "N of M done" on Today, the sidebar's Today badge, Home's "N of M on today's list" and week box, and each
+Week day's count and load bar all come from the same per-day list, so they include items and agree. The Monday recap
+reports the share of checklist items due that week that got done (the PRD's north-star number), with personal todos
+apart; the planner's "planned X, done Y" per project counts the items the last two plans gave blocks to.
+
 ## What each page shows and leaves out
 
-Today shows: the list with its load, the agenda, and (folded) overdue, plan leftovers, the next two weeks and
+Today shows: the list (checklist items first, then personal todos) with its load, the agenda, and (folded) overdue, plan leftovers, the next two weeks and
 Someday. It leaves out: dragging backlog items onto the list (use + Today), dragging todos into Someday (use ↓),
 habits, and anything without a due date that is not in progress.
 
 Week shows: the Sunday plan summary; the meetings of the next 7 days with their join links (on the current week,
-when a calendar is connected); the overdue strip; seven days with events, due items, todos and load; the
+when a calendar is connected); the overdue strip; seven days with events, the day's checklist items (with their
+plan block's time), personal todos and load; the
 backlog. It leaves out: multi-week views, and a re-flow of the plan when a day is over capacity (the planner
 runs on Sunday; the bar tells you to move something by hand).
 

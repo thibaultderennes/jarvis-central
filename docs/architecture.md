@@ -9,10 +9,9 @@
    - `plan.mjs` weekly (default Sunday 17:00): plans next week around the calendar, sized from the last 2 weeks
      (`planner.adapt`, `agent/adapt.mjs`: planned vs done per project and an hours check in the plan notes; `apply` caps idle projects).
    - `rollover.mjs` daily, from the worker (first pass after `planner.rollover_at` on a work day, stamped in the cache):
-     undone todos from the last 14 days and open items you own due today or earlier with no todo go to the top of today,
-     critical → days overdue → priority, at most `planner.rollover_max_per_day` and within `max_focus_minutes_per_day`;
-     a todo carried `planner.rollover_flag_after` times is parked in Someday and its item flagged (`refine: 'flagged'`,
-     `refine_note` starting `Re-scope:`, shown as "check: re-scope"). Pure logic in `rollForward()`, tested in
+     undone personal todos (not linked to an item) from the last 14 days move to the top of today, most overdue first,
+     at most `planner.rollover_max_per_day`; one carried `planner.rollover_flag_after` times is parked in Someday. It makes
+     no todo and never touches an item: overdue items stay in the Overdue panel. Pure logic in `rollForward()`, tested in
      `app/test/rollover.test.mjs`; `node agent/rollover.mjs --dry-run [--date D] [--fixture F]`. Rule: `docs/config.md`.
    - `weekly.mjs` weekly (default Monday 05:00): advisor reviews per project, recap, coaching, Jarvis usage review
      (fed the week's click aggregate from `GET /api/agent/usage`), then prunes click events past `usage.retention_days`.
@@ -171,8 +170,139 @@ JARVIS_AGENT_TOKEN=<64 hex chars>
 - `kv(key pk, value jsonb, updated_at)` — `worker.heartbeat`, `dashboard.layout` (Home's box layout per tab), `weekly.heartbeat`, `prefs` (`{show_done_default, finance_currency}`, the Admin page),
   `inbox.digest_at` (`{at, by}`: where the From Claude digest was last cleared, for all and per project),
   `economics.<project id>` (`{project_id, file, sha, synced_at, error, error_at, data}`, see `unit-economics.md`),
-  `rollover.today` (`{date, workday, carried, load: {before, after, cap}, waiting: [{title, key, critical, overdue, reason}]}`: what
-  the morning roll-forward couldn't fit; Today shows it on that date only),
+  `rollover.today` (`{date, workday, carried, waiting: [{title, key, critical, overdue, reason}]}`: the personal todos the
+  morning roll-forward left waiting over its daily cap; Today shows it on that date only),
+  `projects.rescan`); the worker checks every pass, `node agent/rescan.mjs` runs one check by hand. It updates
+     registered projects but never registers a new folder: new folders come back as `proposed` payloads that the owner
+     approves (the site inserts the payload) or declines (added to `projects.ignored`). `projects.mjs sync` from the
+     command line still registers new folders, since the owner runs it on purpose. Both skip `projects.ignored`.
+   - `screen.mjs`: **screenings**, on-demand reviews run from a project's Docs and reviews → Screenings (message `mode: 'screen'`,
+     `meta.kind` = `vibecoded` | `prelaunch` | `rights`). Claude reads the folder read-only against the researched check list in
+     `screenings/<kind>.md`, marks every check fail / warn / pass / n/a / live (needs the deployed site) with file evidence, and
+     proposes items; they are validated and scheduled like "Plan this project" (blockers critical, owner choices in decide). The report
+     is a review of type `screening` (`meta: {kind, counts, added}`). `node agent/screen.mjs <id> <kind> --dry-run` prints the prompt.
+   - `website.mjs`: **website builds**, run from a project's Docs and reviews → Screenings by **Build website** (no site yet) or
+     **Try a new visual** (message `mode: 'website'`, `meta: {kind: 'new'|'redesign', ask, keep_colours}`). A redesign builds 3
+     distinct home-page directions as previews under `/visuals/` (live pages untouched), with screenshots in the PR. The worker runs it like a build (a
+     `jarvis/website-<id>` worktree, then a PR, never merged) with the design skills pack: taste-skill (taste, redesign,
+     image-to-code), vercel-labs `web-design-guidelines` and the Playwright CLI skill, fetched at pinned commits into the cache
+     and loaded with `claude --plugin-dir` (`agent/skillpacks.mjs`), plus the awesome-design-md DESIGN.md library as an extra read directory. On each
+     projects sync it also detects the site: site code (a web framework in a `package.json`, or an `index.html`), an address
+     (`package.json` homepage, the GitHub repo homepage, a "Website: https://…" line in PRD.md / README.md / CLAUDE.md), whether
+     it answers, and a Vercel / Netlify link. `node agent/website.mjs detect [id]` prints it; `node agent/website.mjs skills` fetches the pack.
+   - `reviewrun.mjs`: **advisor reviews outside the weekly run**. A project's Settings set `review_every_days` (default 7 =
+     the weekly run). For any other value the worker checks hourly and queues a message `mode: 'review'`
+     (`meta: {kind: 'scheduled', days}`) once the newest project review (or the last attempt) is that many days old;
+     Settings → **Run now** queues `meta.kind: 'now'`. The worker runs `weekly.mjs --only <id> --days <N>`: the same
+     advisors and synthesis over the last N days ending today (`week_start` = the first day, `meta.period_days` = N),
+     then replies with the verdict. The weekly run skips projects on their own schedule. `node agent/reviewrun.mjs due` lists them.
+   - `lugh.mjs`: **build modes**. Each project picks one in Settings (`projects.build_mode`; null = `worker.build_mode`,
+     default `goibniu`). **Jarvis (Goibniu)** is the plain build run. **Jarvis (Lugh)** is the same run with engineering
+     skills from addyosmani/agent-skills (MIT) at a pinned commit, loaded as the `jarvis-lugh` plugin (`agent/skillpacks.mjs`),
+     plus a prompt section that says which skill to follow at each step (thin slices, tests first, debugging, frontend,
+     security, then self-review, simplification and docs). Applies to code runs except website builds; Lugh gets 90 turns
+     and 1.5 × `worker.timeout_minutes`. The PR body and the reply name the mode; the message `meta.build_mode` records it.
+     `node agent/lugh.mjs skills` fetches the pack, `brief` prints the prompt section.
+   - `setup.mjs`: the **project setup session** (message `mode: 'setup'`). Entry points: **Start new project** on the Admin page
+     (`meta: {kind: 'new', name, id}`; the worker creates `<projects_root>/<id>`, refusing a name or folder in use, registers the
+     project, then runs the session), a project loaded for the first time, and a project updated with a foundation gap
+     (`meta: {kind: 'setup', trigger: 'load'|'update'|'manual', reason}`, queued by the worker every pass, at most one at a time).
+     Claude reads the folder read-only with pinned planning/writing skills from `mattpocock/skills` (grilling, to-questionnaire,
+     to-spec, domain-modeling, writing-for-agents; `agent/skillpacks.mjs`) and returns the missing foundation pieces
+     (`agent/foundation.mjs`: PRD with value/pain/ICP and non-goals, CLAUDE.md, README, .gitignore, GitHub, stack, database and
+     auth, env vars, staging and production, error tracking, brand, design system). The script writes them: on a
+     `jarvis/setup-<id>` branch + PR in a repository with a remote (the worker's worktree flow), straight into the folder otherwise,
+     new files only (in a PR, a missing section may be appended to an existing doc). Questions only the owner can answer become
+     `decide` items owned by `founder`; what can't be written becomes items, the foundation ones critical; all validated and
+     scheduled like "Plan this project". The report is a strategy document "Project setup · date" (`meta.kind: 'project-setup'`).
+     When it re-runs is `shouldRunSetup` in `foundation.mjs` (kv `projects.setup`); `node agent/setup.mjs check` shows it.
+   - `jarvis.mjs`: CLI that Claude Code sessions use to read/edit checklists, answer the inbox, list audits, manage costs.
+3. **Your settings** `jarvis.config.json` (gitignored) — see `docs/config.md`.
+
+Timezone: every date-like value uses `config.timezone` (env `JARVIS_TZ` on the website). Dates are `YYYY-MM-DD`.
+In the database, an item owner of `founder` means **the owner** (you); `claude` means Claude.
+
+## Local config
+`~/.config/jarvis/env` (chmod 600):
+```
+JARVIS_URL=https://<deployment>.vercel.app
+JARVIS_AGENT_TOKEN=<64 hex chars>
+```
+
+## Data model (Postgres)
+- `projects(id text pk, name, kind 'checklist'|'running', featured_rank 1–3 null /* top 3 */, plan_enabled bool, weekly_minutes int null, reviews_enabled bool, paused_at timestamptz null /* Pause on the project page: out of the plan, Today, overdue, Needs you, reviews, auto-builds and metrics */, review_every_days int default 7 /* 7 = the weekly run */, build_mode text null /* 'goibniu'|'lugh'; null = worker.build_mode */, site jsonb null /* detected: {code: {framework, path}, url, source, live, deploy, checked_at} */, site_url text /* typed by the owner; wins */, color, tagline, state, status, dir, sections jsonb, deadlines jsonb, links jsonb, sort int, archived bool, updated_at)`
+  - `sections`: `[{id, name, note, notes: bool /* show a note box for the owner */, owner_default}]`
+  - `deadlines`: `[{date, label, prd?}]` (`prd`: a milestone moved on the Timeline; the date PRD.md still has until the Mac worker writes the new date into that row, `agent/milestones.mjs`), `links`: `[{label, url}]`, `dir`: absolute path on the Mac (e.g. `/Users/alex/Projects/my-app`)
+- `items(project_id, id, section, title, detail, status 'todo'|'doing'|'done'|'cancelled', due date null, owner 'founder'|'claude'|'both'|null, critical bool, sort real, note text, created_at, updated_at, done_at, estimate_minutes, priority 1|2|3, refine 'pending'|'done'|'flagged'|'error', refine_note, refine_request /* the owner's comment awaiting Claude */, cancel_reason, duplicate_of /* id of the item it duplicated */, note_sent_at /* the note box was sent to Claude */, build_status, build_note, pr_url, build_updated_at, blocked_by text[] /* codes of items in the same project it waits on */, sprint_id uuid null, keep_open bool /* merging its approved PR leaves it open instead of done */)` pk `(project_id, id)`
+  - **blocked_by**: an open item with an open blocker shows "blocked by …" on the checklist; nothing is enforced. The site refuses
+    unknown codes, the item itself and loops; the API and CLI take an array or `"a,b"` (`""` clears) and only normalise it.
+  - **open** = `todo` or `doing`; `done` and `cancelled` are closed and leave every count, deadline, load and top-3 card.
+  - Items and todos of an **archived** project are kept but leave every cross-project view and count (sidebar, Home,
+    Needs you, Today/Week, Stats, Timeline, `GET /api/agent/items` without `project`); its own page still lists them.
+  - Creating an item (site, API, CLI, plan) refuses an exact duplicate of a title in the same project (normalised: case,
+    punctuation and filler words ignored; cancelled items don't count) → API 409 `{error, duplicate}`, `allow_duplicate: true`
+    overrides; a near match (most words shared) is created but flagged (`refine: 'flagged'`).
+  - **Build runs** (an in-progress item owned by `claude` or `both`): `build_status` null (queued) → `working` (the worker
+    made a build message with `item_id` and runs Claude on branch `jarvis/item-<id>`) → `pr_open` (`pr_url` set, awaiting
+    the owner) → `merge_requested` (Approve & merge on the site) → `merged` (the worker ran `gh pr merge --squash`, item
+    `done`); or `failed` (`build_note` says why; Retry clears it); or `sent_back` (the owner's note in `build_note`; the
+    next run continues on the same branch and PR). One new run per worker pass, none while another is `working`.
+- `sprints(id uuid, project_id /* required: a sprint never crosses projects */, name, start_date, end_date, created_at)` —
+  a dated batch of one project's items (`items.sprint_id`). Deleting a sprint only detaches its items. The checklist's
+  Select mode creates one or adds to it; its card shows done %, and the open estimate against the project's `weekly_minutes`
+  for the sprint's length; the Timeline draws it as a band (its project's lane, or every section lane on the project page).
+- `item_events(id bigserial, project_id, item_id, field, old, new, actor 'founder'|'agent', at)` — every status/due/section change
+- `todos(id uuid, date date null /* null = someday */, title, kind 'life'|'work', project_id null, item_id null, time text null 'HH:MM', sort real, done bool, done_at, created_at, source null 'plan'|'rollover', rollovers int /* times the daily roll-forward carried it */, rolled_from date null /* the day it was first meant for */, rolled_at date null /* the day it last rolled in */)`
+- `messages(id uuid, project_id null, text, status, reply, meta jsonb, created_at, updated_at, replied_at, archived bool, opened_at, treated_at, item_id null)`
+  - status flow: `new` → `seen` (worker picked it) → `working` → `answered` | `done` | `needs_you` | `error`
+  - inbox lanes on the site (`app/lib/inboxLanes.ts`, from the latest turn and the first message): **Needs you**
+    (`needs_you`/`error`, or a reply opening with "NEEDS YOU:") · **Shipped** (`meta.pr_url`, or `meta.kind: 'merged'`)
+    · **Reports** (mode `review`/`screen`/`plan`/`setup`) · **FYI** (every other answer) · **With Claude**
+    (`new`/`seen`/`working`). Bundled by project, one line each (the reply's first bold sentence; the "due →" line for
+    new-item notes). Opening a line sets `opened_at`; "Got it" sets `treated_at`; "Later" sets `meta.later_until`
+    (tomorrow 8:00) and hides it until then; "Unread" clears all three; hidden = `archived`. `item_id` = the build run
+    of a checklist item.
+  - `meta`: `{branch, pr_url, cost_usd, duration_s, mode: 'answer'|'code'|'review', build_mode?: 'goibniu'|'lugh', later_until?, review_id?}`;
+    `review_id` (older review runs: `review`) = the report this message delivered: marking the report read treats
+    the message, and treating the message marks the report read.
+- `reviews(id uuid, type 'project'|'recap'|'coaching'|'jarvis'|'doc'|'security'|'screening', project_id null, week_start date null, title, verdict null 'on-track'|'at-risk'|'off-track'|'idle', headline, body_md, meta jsonb, created_at, acked_at timestamptz null /* null = new on Docs and reviews */, pushed jsonb /* {proposal key: item code} */)`
+  - **Your settings** (the Jarvis review on `/reviews?id=`): each entry under "## Your settings" is a card
+    (`app/lib/docsHub.ts` `settingSuggestions`). `meta.settings` `[{text, changes: [{key, value}]}]` (the review returns
+    them) wins over the free text; a free-text entry that names "`a.b` → value" can be applied. Apply queues the
+    changes (re-read from the review) for `agent/settingsapply.mjs`; Done and Dismiss record the owner's call; next
+    week's Jarvis review bundle lists what was decided.
+  - unique `(type, coalesce(project_id,''), week_start)` for weekly types → re-running a Monday overwrites.
+  - **Docs and reviews** (the project page's `?v=docs`) lists a project's reports newest first (advisor reviews, strategy
+    docs, plans and refreshes, project setup, screenings, security audits), with a kind filter (`&k=`), an unread
+    filter (`&f=new`) and count, and Mark as read per report; its header (read state, Add all to checklist) stays in view while the report scrolls. Proposed tasks (`app/lib/docsHub.ts`): `meta.added` (codes a
+    run already added: screenings, plans, setup) show as on the checklist; `meta.proposals`
+    `[{title, detail?, section?, owner?, estimate_minutes?}]` (the advisor synthesis writes them) and "new item: …"
+    entries under a "Top 3" heading can be pushed; other Top 3 entries show as text. A push records the key in
+    `pushed`, so the same proposal is never added twice.
+  - `doc` = long-lived documents (strategy reviews). `meta.tabs` may hold `[{key, label, body_md}]`.
+- `advice(review_id uuid → reviews on delete cascade, key /* its proposal key */, project_id, week_start, rank 1–3, text, items jsonb /* codes it names */, status 'open'|'done'|'rejected', reason, decided_by 'founder'|'agent'|'auto' null, decided_at, created_at)`, pk `(review_id, key)`
+  - The **follow-through ledger** (`app/lib/ledger.ts`): every advisor review's summary Top 3 is recorded when the
+    review is posted (a review from before the ledger is recorded on first read). What happened to an entry is read
+    from the checklist, not stored: **done** (marked done, or an item it names or was pushed as is done), **started**
+    (such an item is in progress), **ignored** (nothing moved once its week is over), **rejected** (the owner's call,
+    with an optional reason). The next project review and the recap open with the previous Top 3 and these outcomes,
+    written by `agent/weekly.mjs`, not by the model; the advisors and the synthesis get every rejected entry and must
+    never propose it again, and a new Top 3 entry that matches one (same key, or ≥ 60% the same words) is recorded as
+    rejected at once. The owner decides on the review page (Follow-through: Done, Reject, Reopen) or with the CLI.
+  - `security` = one audit report file, mirrored by `agent/audits.mjs`; `week_start` is null and
+    `meta = {kind: 'security-audit', file /* path relative to the project folder */, date /* from the file name */, sha /* sha256 of the file */, counts: {critical, high, medium, low} | null}`.
+    Unique `(type, coalesce(project_id,''), meta->>'file')` whenever `meta.file` is set → a re-sync updates the row.
+    `title` = the file's first H1 (else the file name); `headline` = its "N critical, N high, N low" line (or those
+    counts from its CRITICAL/HIGH/… sections) plus the first item of a "Ranked"/"Fix order" section; `verdict` =
+    off-track (critical > 0), at-risk (high > 0), on-track, or null when the counts can't be read.
+- `recurring_costs(id uuid, project_id null /* null = independent */, name, amount numeric, currency, period 'week'|'month'|'year', next_renewal date null, notes, active bool, created_at, updated_at)` — the Finance page and each project's Finances view; manual entry only.
+- `metrics_snapshots(project_id, date, metrics jsonb /* {key: number}, see metrics.md */, source 'manual'|'url'|'command', created_at, updated_at)` —
+  primary key `(project_id, date)`; a POST merges its keys into the day's row. Read by the project's Stats view and `weekly.mjs`.
+- `kv(key pk, value jsonb, updated_at)` — `worker.heartbeat`, `dashboard.layout` (Home's box layout per tab), `weekly.heartbeat`, `prefs` (`{show_done_default, finance_currency}`, the Admin page),
+  `inbox.digest_at` (`{at, by}`: where the From Claude digest was last cleared, for all and per project),
+  `economics.<project id>` (`{project_id, file, sha, synced_at, error, error_at, data}`, see `unit-economics.md`),
+  `rollover.today` (`{date, workday, carried, load: {before, after, cap}, items: [{key, title, critical, overdue}], counts: {"project/item": carries}, waiting: [{title, key, critical, overdue, reason}]}`:
+  the overdue items the morning roll-forward carried onto that date (Today lists them that day only), how often each was carried, and what it couldn't fit),
   `projects.rescan` (`{status 'queued'|'running'|'done'|'failed', requested_at, started_at?, finished_at?, proposed?: [project payload + folder], archived?, total?, error?}`;
   approving or declining a proposal removes it from `proposed`),
   `projects.setup` (`{<project id>: {status 'queued'|'running'|'done'|'failed', at, trigger, missing, handled, docs, head, message_id?, pr_url?, review_id?, error?}}`:
@@ -279,7 +409,18 @@ title contain every word (case- and accent-insensitive, archived projects left o
 
 ## Week plans
 - `week_plans(week_start pk, blocks jsonb, unscheduled jsonb, notes_md, version, synced_version, synced_at, synced_count, force_resync)`.
-  Saving a plan replaces that week's planner-made todos (`todos.source = 'plan'`, done ones kept) and bumps `version`.
+  Saving a plan bumps `version` and creates no todos: a block is calendar time for a checklist item, and Today, Week and
+  Home show the item on the block's day (`app/lib/today.ts`). Undone todos an earlier planner made for that week
+  (`todos.source = 'plan'`) are removed; done ones are kept.
+- **A day's list** (`app/lib/today.ts` `dayList`, read through `app/lib/board.ts` `daysWork`): the checklist items due that
+  day, in progress (today only, not Claude's alone) or given a plan block that day, plus personal todos (no linked item).
+  One source for Today, Week, the sidebar badge and Home, so an item counts once everywhere. Overdue items are not on the
+  list; they are in the overdue queue. No todo is made for an item any more: "+ Today" and a drag onto a Week day set the
+  item's due date (`setDue`, logged as any re-date). A todo linked to an item from before this change shows as the item on
+  the todo's day. The only status writes from these pages are `finishItem` (done) and `reopenItem` (back to to do):
+  neither can set an item in progress, because in progress on an item Claude owns or shares queues a build.
+  `daysWork`, and the projects and items reads under it (`app/lib/once.ts`), are deduped per request with React `cache`, so
+  the layout's sidebar and the page share them.
 - `GET /api/agent/plan?week=` / `POST /api/agent/plan {week_start, blocks, unscheduled, notes_md, force?}`; `GET/PUT /api/agent/kv`.
 - `GET /api/cal/plan` (calendar token): the plan for the current week, or next week on Sundays; the Apps Script
   rewrites a week only when `is_sunday` (true on Sundays, or after `plan.mjs --force`).
@@ -288,7 +429,7 @@ title contain every word (case- and accent-insensitive, archived projects left o
 ## Site pages
 - `/` Home (0.7.3): one page, three tabs, `?tab=overview|timeline|stats` (`/timeline` and `/stats` redirect there,
   keeping `?w=`, `?bucket=`, `?proj=`). The **Now rail** above every tab: the next thing (the oldest Needs you row,
-  else the most overdue item), today's timed events and todos with "now" among them, one summary line. Under it (and atop
+  else the most overdue item), today's timed events, plan blocks and timed personal todos with "now" among them, one summary line. Under it (and atop
   the Inbox) **From Claude**: what Claude finished since you last looked, one line per conversation grouped by project,
   Needs you left out (`lib/fromClaude.ts`); "Got it" per project or for all moves the mark in kv `inbox.digest_at`
   (`{at, by: {project id | "_": time}}`), and it never looks back more than 7 days. The sidebar's Inbox count leaves

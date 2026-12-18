@@ -1,6 +1,9 @@
 import { cookies } from "next/headers";
 import { requireSession } from "@/lib/auth";
-import { getMessages, getProjects, getTodos, kvGet, openCounts, splitFeatured } from "@/lib/data";
+import { getMessages, isOpen, kvGet, splitFeatured } from "@/lib/data";
+import { projectsOnce } from "@/lib/once";
+import { addDays } from "@/lib/time";
+import { daysWork } from "@/lib/board";
 import { today } from "@/lib/time";
 import { workerEvery, type WorkerBeat } from "@/lib/workerBeat";
 import { Suspense } from "react";
@@ -18,9 +21,17 @@ const RAIL_COOKIE = "jarvis_rail";
 export default async function MainLayout({ children }: { children: React.ReactNode }) {
   await requireSession();
   const t = today();
-  const [projects, msgs, hb, counts, todos, jar, needs] = await Promise.all([
-    getProjects(), getMessages({ limit: 100 }), kvGet<NonNullable<WorkerBeat>>("worker.heartbeat"), openCounts(t), getTodos(t, t), cookies(), needsYou(),
+  // The Today badge counts what Today lists: open checklist items on the day plus undone personal todos, each once.
+  // Its items read also gives the per-project open, late and soon counts, and is shared with the page (lib/once.ts).
+  const [projects, msgs, hb, work, jar, needs] = await Promise.all([
+    projectsOnce(), getMessages({ limit: 100 }), kvGet<NonNullable<WorkerBeat>>("worker.heartbeat"), daysWork(t, t), cookies(), needsYou(),
   ]);
+  const counts: Record<string, { open: number; late: number; soon: number }> = {}, soonBy = addDays(t, 7);
+  for (const i of work.items) {
+    if (!isOpen(i)) continue;
+    const c = (counts[i.project_id] ||= { open: 0, late: 0, soon: 0 });
+    c.open++; if (i.due && i.due < t) c.late++; else if (i.due && i.due <= soonBy) c.soon++;
+  }
   const { featured, others } = splitFeatured(projects);
   // Top-3 keep their colour slot; every other project shares "other", as in the charts.
   const nav = (p: (typeof projects)[number], top: boolean): NavProject => ({ id: p.id, name: p.name, color: top ? p.color : "other", open: counts[p.id]?.open || 0, late: counts[p.id]?.late || 0, soon: counts[p.id]?.soon || 0, paused: !!p.paused_at });
@@ -29,7 +40,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   const fresh = unreadCount(msgs);
   return (
     <Sidebar pinned={featured.map((p) => nav(p, true))} projects={others.map((p) => nav(p, false))} waiting={waiting} fresh={fresh}
-      todayLeft={todos.filter((x) => !x.done).length} needs={needs.count} workerAt={hb?.value?.at || null} workerEvery={workerEvery(hb?.value)} rail={jar.get(RAIL_COOKIE)?.value === "1"} railCookie={RAIL_COOKIE}
+      todayLeft={work.days[t]?.left || 0} needs={needs.count} workerAt={hb?.value?.at || null} workerEvery={workerEvery(hb?.value)} rail={jar.get(RAIL_COOKIE)?.value === "1"} railCookie={RAIL_COOKIE}
       version={process.env.NEXT_PUBLIC_JARVIS_VERSION || "dev"}>
       {children}
       <CommandPalette />

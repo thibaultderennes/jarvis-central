@@ -1,6 +1,7 @@
 import { sql } from "./db";
+import { projectsOnce } from "./once";
 import { needsThreads } from "./fromClaude";
-import { getMessages, getProjects, isOpen, latestProjectReviews, type Item, type Message, type Project, type Review } from "./data";
+import { getMessages, isOpen, latestProjectReviews, type Item, type Message, type Project, type Review } from "./data";
 import { reviewDigest, type Proposal } from "./docsHub";
 
 /** One thing waiting on the owner. `at` = since when (oldest first); `href` = where the one primary action happens. */
@@ -57,7 +58,7 @@ export function computeNeeds(projects: Project[], items: ItemLite[], msgs: MsgLi
 export async function needsYou(): Promise<{ rows: Need[]; count: number }> {
   const ts = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
   const [projects, items, msgs, reviews] = await Promise.all([
-    getProjects(),
+    projectsOnce(),
     sql()`select project_id, id, section, title, status, owner, build_status, created_at, build_updated_at from items
       where status in ('todo', 'doing') and (build_status = 'pr_open' or coalesce(owner, 'founder') = 'founder') and project_id not in (select id from projects where archived or paused_at is not null)`,
     getMessages({ limit: 200 }),

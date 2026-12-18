@@ -8,18 +8,22 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { createTodo, editTodo, placeTodo, removeTodo, setDue, setItemStatus, toggleTodo } from "@/lib/actions";
+import { createTodo, editTodo, finishItem, placeTodo, removeTodo, setDue, toggleTodo } from "@/lib/actions";
 import type { Todo } from "@/lib/data";
 import type { CalEvent } from "@/lib/calendar";
 import { focusFit } from "@/lib/meetings";
+import type { Day } from "@/lib/board";
+import { workLoad } from "@/lib/today";
 import { Ack, imeGuard, useSubmit } from "./Submit";
 
 export type BItem = { project_id: string; id: string; title: string; due: string | null; status: string; critical: boolean; owner: string | null; secName: string; estimate_minutes: number | null };
 type P = { id: string; name: string; color: string };
 type Props = {
   mode: "day" | "week"; days: string[]; today: string; todos: Todo[]; events: CalEvent[]; calendarOn: boolean; calendarError?: string;
-  backlog: BItem[]; due: BItem[]; projects: P[]; nowTime: string; capMinutes: number; meetingMinutes: Record<string, number>;
+  /** `todos` are personal ones; `work` is each day's checklist items (due, in progress, planned) and plan blocks. */
+  backlog: BItem[]; work: Record<string, Day>; projects: P[]; nowTime: string; capMinutes: number; meetingMinutes: Record<string, number>;
 };
+const WHY = { due: "due", doing: "in progress", planned: "planned" } as const;
 const SOMEDAY = "someday";
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DEFAULT_EST = 60; // minutes assumed for an item without an estimate
@@ -28,7 +32,6 @@ const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00Z")
 const fmt = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-CA", { timeZone: "UTC", month: "short", day: "numeric" });
 const hours = (m: number) => (m >= 60 ? `${Math.round(m / 30) / 2} h` : `${m} min`);
 const key = (i: { project_id: string; id: string }) => `${i.project_id}/${i.id}`;
-const tkey = (t: Todo) => (t.project_id && t.item_id ? `${t.project_id}/${t.item_id}` : null);
 
 function build(todos: Todo[], days: string[]) {
   const l: Record<string, Todo[]> = { [SOMEDAY]: [] };
@@ -53,7 +56,7 @@ export default function Board(props: Props) {
   const [filter, setFilter] = useState<string>("all");
   // Items closed or moved from a strip on this page: gone until the server confirms and the page refreshes.
   const [handled, setHandled] = useState<Set<string>>(() => new Set());
-  useEffect(() => { setHandled(new Set()); }, [props.backlog, props.due]);
+  useEffect(() => { setHandled(new Set()); }, [props.backlog, props.work]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -97,36 +100,28 @@ export default function Board(props: Props) {
       if (oi >= 0 && ni >= 0 && oi !== ni) { list = arrayMove(list, oi, ni); setLists((p) => ({ ...p, [to]: list })); }
       run(() => placeTodo(String(e.active.id), dateOf(to), list.map((x) => x.id)));
     } else {
-      addFromItem(a.item, to, e.over?.id);
+      addFromItem(a.item, to);
     }
   }
-  function addFromItem(it: BItem, to: string, overId?: UniqueIdentifier) {
+  /** Drag or "+" an item onto a day: its due date becomes that day (setDue, logged like any re-date). No todo is made and
+   * its status and owner stay as they are. Someday is for todos: an item dropped there is left alone. */
+  function addFromItem(it: BItem, to: string) {
     const date = dateOf(to);
-    const tmp: Todo = { id: `tmp-${Date.now()}`, date, title: it.title, kind: "work", project_id: it.project_id, item_id: it.id, time: null, sort: 1e9, done: false, done_at: null, created_at: "" };
-    const list = [...listsRef.current[to]];
-    let j = list.findIndex((x) => x.id === overId); if (j < 0) j = list.length;
-    list.splice(j, 0, tmp);
-    setLists((p) => ({ ...p, [to]: list }));
-    run(async () => {
-      const t = await createTodo({ date, title: it.title, project_id: it.project_id, item_id: it.id, kind: "work" });
-      if (t && j < list.length - 1) await placeTodo(t.id, date, list.map((x) => (x.id === tmp.id ? t.id : x.id)));
-    });
+    if (!date || it.due === date) return;
+    run(() => setDue(it.project_id, it.id, date));
   }
-  /** One-click actions on a checklist item from a strip. */
-  const finishItem = (it: BItem) => { setHandled((s) => new Set(s).add(key(it))); run(() => setItemStatus(it.project_id, it.id, "done")); };
+  /** One-click actions on a checklist item. Done, or a new due date: nothing here sets an item in progress. */
+  const finish = (it: BItem) => { setHandled((s) => new Set(s).add(key(it))); run(() => finishItem(it.project_id, it.id)); };
   const moveItem = (it: BItem, date: string) => { setHandled((s) => new Set(s).add(key(it))); run(() => setDue(it.project_id, it.id, date)); };
 
-  // Estimates by item key, for the load of a day (a todo linked to an item weighs the item's estimate).
-  const est = useMemo(() => { const m = new Map<string, number>(); for (const i of [...props.backlog, ...props.due]) m.set(key(i), i.estimate_minutes || DEFAULT_EST); return m; }, [props.backlog, props.due]);
-  const planned = useMemo(() => new Set(Object.values(lists).flat().filter((t) => t.item_id).map((t) => `${t.project_id}/${t.item_id}`)), [lists]);
-  const onDay = (d: string) => new Set(lists[d].map(tkey).filter(Boolean) as string[]);
-  /** Minutes committed on a day: undone todos linked to items (their estimate) + open items due that day not yet on the list. */
-  const loadOf = (d: string) => {
-    const seen = new Set<string>(); let minutes = 0, count = 0;
-    for (const t of lists[d]) { if (t.done) continue; count++; const k = tkey(t); if (k && !seen.has(k)) { seen.add(k); minutes += est.get(k) || DEFAULT_EST; } }
-    for (const i of props.due) { if (i.due !== d || i.status === "done" || handled.has(key(i))) continue; const k = key(i); if (!seen.has(k)) { seen.add(k); count++; minutes += i.estimate_minutes || DEFAULT_EST; } }
-    return { minutes, count };
-  };
+  const planned = useMemo(() => new Set(Object.values(props.work).flatMap((d) => d.open.map((r) => key(r.item)))), [props.work]);
+  /** A day's checklist rows (lib/today.ts), minus what was just ticked or moved here. */
+  const rowsOf = (d: string) => { const w = props.work[d]; return w ? { open: w.open.filter((r) => !handled.has(key(r.item))), done: w.done, blocks: w.blocks } : { open: [], done: [], blocks: [] }; };
+  const onDay = (d: string) => new Set([...rowsOf(d).open, ...rowsOf(d).done].map((r) => key(r.item)));
+  /** What is left on a day: its open items (minutes = their estimates) plus undone personal todos (which weigh nothing). Each item once. */
+  const loadOf = (d: string) => { const open = rowsOf(d).open; return { minutes: workLoad(open), count: open.length + lists[d].filter((t) => !t.done).length }; };
+  /** "N/M done" for a day: its items and its personal todos. */
+  const tally = (d: string) => { const r = rowsOf(d); return { done: r.done.length + lists[d].filter((t) => t.done).length, total: r.open.length + r.done.length + lists[d].length }; };
 
   // Days from today on where meetings are what pushes the due work past the focus left.
   const tight = mode === "week" ? days.filter((d) => d >= today && (props.meetingMinutes[d] || 0) > 0 && focusFit(capMinutes, props.meetingMinutes[d], loadOf(d).minutes).over > 0) : [];
@@ -146,7 +141,6 @@ export default function Board(props: Props) {
   ];
   const target = mode === "day" ? days[0] : days.includes(today) ? today : days[0];
   const nextMonday = addDays(today, 7 - wd(today));
-  const lateTodo = (t: Todo) => { const k = tkey(t); if (!k) return false; const i = props.backlog.find((x) => key(x) === k); return !!i?.due && i.due < today; };
   /** Undone first, each half in its own order, so what's left to do is never below a ticked line. */
   const ordered = (d: string) => [...lists[d].filter((t) => !t.done), ...lists[d].filter((t) => t.done)];
 
@@ -154,7 +148,7 @@ export default function Board(props: Props) {
     <section className="panel" aria-labelledby="h-backlog">
       <div className="ph">
         <h2 className="ph-t" id="h-backlog">Backlog</h2><span className="sp" />
-        <span className="hint">Drag onto a day, or tap +</span>
+        <span className="hint">Drag onto a day, or tap +, to make it due that day</span>
       </div>
       <div className="quick" style={{ borderBottom: "1px solid var(--line-2)" }}>
         <div className="chips" role="group" aria-label="Filter backlog by project">
@@ -199,13 +193,13 @@ export default function Board(props: Props) {
           </section>
           <section className="panel" aria-labelledby="h-list">
             <div className="ph"><h2 className="ph-t" id="h-list">{days[0] === today ? "Today" : fmt(days[0])}</h2><span className="sp" />
-              <LoadLine load={dayLoad!} cap={capMinutes} meet={props.meetingMinutes[days[0]] || 0} done={lists[days[0]].filter((t) => t.done).length} total={lists[days[0]].length} /></div>
+              <LoadLine load={dayLoad!} cap={capMinutes} meet={props.meetingMinutes[days[0]] || 0} {...tally(days[0])} /></div>
             {days[0] === today && (
               <div className="decide" aria-label="Decide now">
                 <div className="bgroup"><span className="lbl">Decide now</span><span className="ct">{decide.length}</span><span className="hint">Overdue or due today, not on your list yet</span></div>
                 {decide.slice(0, 20).map((i) => (
                   <StripRow key={key(i)} it={i} p={pmap[i.project_id]} today={today}
-                    actions={[["✓ Done", () => finishItem(i)], ["+ Today", () => { setHandled((s) => new Set(s).add(key(i))); addFromItem(i, days[0]); }], ["→ Tomorrow", () => moveItem(i, addDays(today, 1))]]} />
+                    actions={[["✓ Done", () => finish(i)], ["+ Today", () => { setHandled((s) => new Set(s).add(key(i))); addFromItem(i, days[0]); }], ["→ Tomorrow", () => moveItem(i, addDays(today, 1))]]} />
                 ))}
                 {decide.length > 20 && <div className="empty" style={{ padding: "4px 12px" }}>{decide.length - 20} more in the backlog.</div>}
                 {!decide.length && <div className="empty" style={{ padding: "4px 12px 8px" }}>Nothing overdue or due today that isn&apos;t already on the list.</div>}
@@ -214,9 +208,9 @@ export default function Board(props: Props) {
             <QuickAdd date={days[0]} projects={projects} />
             <Zone id={days[0]}>
               <SortableContext items={ordered(days[0]).map((t) => t.id)} strategy={verticalListSortingStrategy}>
-                {ordered(days[0]).map((t) => <TodoRow key={t.id} t={t} c={days[0]} p={t.project_id ? pmap[t.project_id] : undefined} run={run} compact={false} mode={mode} today={today} late={lateTodo(t)} />)}
+                {ordered(days[0]).map((t) => <TodoRow key={t.id} t={t} c={days[0]} p={t.project_id ? pmap[t.project_id] : undefined} run={run} compact={false} mode={mode} today={today} late={false} />)}
               </SortableContext>
-              {!lists[days[0]].length && <div className="empty" style={{ padding: 4 }}>Add personal todos above, or drag work in from the backlog.</div>}
+              {!lists[days[0]].length && <div className="empty" style={{ padding: 4 }}>Add personal todos above. Checklist items show on the day they are due or planned.</div>}
             </Zone>
           </section>
           {backlogPanel}
@@ -229,7 +223,7 @@ export default function Board(props: Props) {
                 <div className="bgroup"><span className="lbl">Overdue</span><span className="ct">{overdue.length}</span><span className="hint">Finish, or give each a day before planning the week</span></div>
                 {overdue.slice(0, 20).map((i) => (
                   <StripRow key={key(i)} it={i} p={pmap[i.project_id]} today={today}
-                    actions={[["✓ Done", () => finishItem(i)], ["→ Today", () => moveItem(i, today)], [`→ Mon ${Number(nextMonday.slice(8))}`, () => moveItem(i, nextMonday)]]} />
+                    actions={[["✓ Done", () => finish(i)], ["→ Today", () => moveItem(i, today)], [`→ Mon ${Number(nextMonday.slice(8))}`, () => moveItem(i, nextMonday)]]} />
                 ))}
                 {overdue.length > 20 && <div className="empty" style={{ padding: "4px 12px" }}>{overdue.length - 20} more in the backlog.</div>}
               </div>
@@ -243,22 +237,26 @@ export default function Board(props: Props) {
             <div className="week7">
               {days.map((d) => {
                 const evs = props.events.filter((e) => e.date === d);
-                const due = props.due.filter((i) => i.due === d && !handled.has(key(i))).sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || Number(b.critical) - Number(a.critical));
+                // The day's checklist items, open first: due, in progress, carried in, or given a block by the week's plan.
+                const day = rowsOf(d), rows = [...day.open, ...day.done];
                 const load = loadOf(d);
                 return (
                   <div key={d} className={`wday${d === today ? " today" : d < today ? " past" : ""}`}>
                     <div className="wdh"><span className="wd">{WD[wd(d)]}</span><Link className="dn" href={`/today?d=${d}`}>{Number(d.slice(8))}</Link>{load.count > 0 && <span className="ld">{load.count}</span>}</div>
                     <DayLoad load={load} cap={capMinutes} meet={props.meetingMinutes[d] || 0} past={d < today} />
                     {evs.map((e) => <div key={e.id} className={`wev${e.allDay ? " allday" : ""}`}><span className="tm">{e.allDay ? "all day" : e.startTime}</span><span>{e.title}</span></div>)}
-                    {due.map((i) => (
-                      <div key={i.id} className={`wdue${i.status === "done" ? " done" : ""}${i.critical && i.status !== "done" ? " crit" : ""}`} data-c={pmap[i.project_id]?.color} title={`${pmap[i.project_id]?.name} · ${i.secName} · due${i.estimate_minutes ? ` · ~${hours(i.estimate_minutes)}` : ""}`}>
-                        <i className="sq" /><span>{i.title}</span>
-                        {i.status !== "done" && d >= today && <button className="wdone" title="Mark done" aria-label={`Mark done: ${i.title}`} onClick={() => finishItem(i)}>✓</button>}
-                      </div>
-                    ))}
+                    {rows.map((r) => {
+                      const i = r.item, isDone = r.why === "done", bl = day.blocks.filter((b) => b.project_id === i.project_id && b.item_id === i.id);
+                      return (
+                        <div key={key(i)} className={`wdue${isDone ? " done" : ""}${i.critical && !isDone ? " crit" : ""}`} data-c={pmap[i.project_id]?.color} title={`${pmap[i.project_id]?.name} · ${i.secName} · ${WHY[r.was]}${i.estimate_minutes ? ` · ~${hours(i.estimate_minutes)}` : ""}`}>
+                          <i className="sq" /><span>{bl.length > 0 && <span className="tm">{bl.map((b) => `${b.start}–${b.end}`).join(", ")} </span>}{i.title}</span>
+                          {!isDone && d >= today && <button className="wdone" title="Mark done" aria-label={`Mark done: ${i.title}`} onClick={() => finish(i)}>✓</button>}
+                        </div>
+                      );
+                    })}
                     <Zone id={d}>
                       <SortableContext items={ordered(d).map((t) => t.id)} strategy={verticalListSortingStrategy}>
-                        {ordered(d).map((t) => <TodoRow key={t.id} t={t} c={d} p={t.project_id ? pmap[t.project_id] : undefined} run={run} compact mode={mode} today={today} late={lateTodo(t)} />)}
+                        {ordered(d).map((t) => <TodoRow key={t.id} t={t} c={d} p={t.project_id ? pmap[t.project_id] : undefined} run={run} compact mode={mode} today={today} late={false} />)}
                       </SortableContext>
                     </Zone>
                   </div>
@@ -267,7 +265,7 @@ export default function Board(props: Props) {
             </div>
             <div className="legend" style={{ paddingTop: "var(--s-2)", borderTop: "1px solid var(--line-2)" }}>
               <span><i className="dot" style={{ background: "var(--doing-soft)", border: "1px solid var(--doing)" }} />Calendar event</span>
-              {projects.map((p) => <span key={p.id}><i className="dot" data-c={p.color} />{p.name} due</span>)}
+              {projects.map((p) => <span key={p.id}><i className="dot" data-c={p.color} />{p.name}</span>)}
               <span><i className="dot" data-c="life" />Personal todo</span>
               <span><i className="loadkey" />Load vs {hours(capMinutes)} focus a day, less meetings</span>
             </div>
@@ -287,7 +285,7 @@ export default function Board(props: Props) {
 function LoadLine({ load, cap, meet, done, total }: { load: { minutes: number; count: number }; cap: number; meet: number; done: number; total: number }) {
   const fit = focusFit(cap, meet, load.minutes), over = fit.over > 0;
   return (
-    <span className={`loadline${over ? " over" : ""}`} title={`${hours(load.minutes)} of work left against ${hours(cap)} of focus a day${meet ? ` less ${hours(meet)} of meetings` : ""} (estimates of the linked checklist items, ${DEFAULT_EST} min when unknown)`}>
+    <span className={`loadline${over ? " over" : ""}`} title={`${hours(load.minutes)} of work left against ${hours(cap)} of focus a day${meet ? ` less ${hours(meet)} of meetings` : ""} (estimates of the checklist items on the day, ${DEFAULT_EST} min when unknown)`}>
       <span className="hint">{total ? `${done}/${total} done · ` : ""}{load.count} left · ~{hours(load.minutes)}{over ? ` · over by ${hours(fit.over)}` : ""}</span>
       <span className="loadbar"><i style={{ width: `${fit.fill}%` }} /></span>
     </span>
@@ -366,7 +364,7 @@ function BacklogRow({ it, p, today, planned, onAdd, addLabel }: { it: BItem; p?:
       <i className="dot" />
       <span className="tt"><span title={it.title}>{it.title}</span><small>{p?.name} · {it.secName} · {it.id}{it.owner === "claude" ? " · Claude" : ""}{it.critical ? " · critical" : ""}{it.estimate_minutes ? ` · ~${hours(it.estimate_minutes)}` : ""}{planned ? " · planned" : ""}</small></span>
       <span className={`due${late ? " late" : ""}`}>{it.due ? fmt(it.due) : ""}</span>
-      <button className="add" onClick={onAdd} aria-label={`Add ${it.title} to the day`}>{addLabel}</button>
+      <button className="add" onClick={onAdd} title="Sets its due date to that day" aria-label={`Make ${it.title} due that day`}>{addLabel}</button>
     </div>
   );
 }

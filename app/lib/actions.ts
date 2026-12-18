@@ -236,6 +236,26 @@ export async function resetBuild(project_id: string, id: string) {
   done();
 }
 
+/* ---------- a day's list (Today, Week) ---------- */
+// The only status writes Today and Week make ("+ Today", a drag onto a Week day and "→" re-date the item through
+// setDue, the same logged path as the project page). None of them can set an item in progress: in progress on an item Claude
+// owns or shares is the go for a build (agent/worker.mjs queueBuilds), and that go is given on the project page only.
+/** Tick an item on a day's list: done. Todos linked to it follow. */
+export async function finishItem(project_id: string, id: string) {
+  await requireSession();
+  if (!(await D.updateItem(project_id, id, { status: "done" }))) return;
+  await sql()`update todos set done = true, done_at = coalesce(done_at, now()) where project_id = ${project_id} and item_id = ${id} and not done`;
+  await D.logActivity("item_status", "/today", { id, status: "done" });
+  done();
+}
+/** Untick it: back to to do, never to in progress (whatever it was before it was ticked). */
+export async function reopenItem(project_id: string, id: string) {
+  await requireSession();
+  if (!(await D.updateItem(project_id, id, { status: "todo" }))) return;
+  await sql()`update todos set done = false, done_at = null where project_id = ${project_id} and item_id = ${id}`;
+  await D.logActivity("item_status", "/today", { id, status: "todo" });
+  done();
+}
 /* ---------- todos ---------- */
 export async function createTodo(input: { date: string | null; title: string; time?: string | null; project_id?: string | null; item_id?: string | null; kind?: "life" | "work" }) {
   await requireSession();
