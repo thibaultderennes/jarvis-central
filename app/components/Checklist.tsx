@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { approveBuild, cancelItem, commentItem, createSprint, editSprint, moveToSprint, newItem, removeSprint, resetBuild, sendBackBuild, sendNote, setBlockedBy, setDue, setItemStatus } from "@/lib/actions";
-import { isOpen, type Item, type Section, type Sprint } from "@/lib/data";
+import type { Item, Section, Sprint } from "@/lib/data";
+import { isOpen } from "@/lib/itemStatus";
 import { Ack, enterSends, imeGuard, useSubmit } from "./Submit";
 import { Icon } from "./icons";
 

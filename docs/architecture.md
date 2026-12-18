@@ -176,7 +176,7 @@ JARVIS_AGENT_TOKEN=<64 hex chars>
   the last setup run per project and the folder it saw; after an upgrade every existing project gets one run, one at a time),
   `projects.ignored` (`[{id, folder?, name, reason 'removed'|'declined', at}]`: folders the scan skips. **Remove** on the
   Admin page archives the project, keeping its items and history, and adds it here; **Restore** takes it off and un-archives a removed project).
-- `login_attempts(ip, at, ok)`.
+- `login_attempts(ip, at, ok)`: one row per sign-in attempt, written before the password is checked (`app/lib/loginGate.ts`); an attempt refused by the lockout leaves no row.
 - `click_events(id bigserial, at, session_id /* random per browser tab, new after 30 idle min */, kind 'click'|'view', page /* path + ?v=/?k=/?tab= + checklist filter codes ?sec=/?own=/?due=/?crit=/?done= */, label, target /* link, button, tab, checkbox… */, section /* the region's aria-label or heading */, href null /* a link's destination path */)` —
   first-party usage tracking for the Monday Jarvis review. `components/UsageTracker.tsx` (mounted once in the `(main)`
   layout, one delegated click listener) batches events to `POST /api/usage` (owner session cookie, same origin;
@@ -194,7 +194,7 @@ JARVIS_AGENT_TOKEN=<64 hex chars>
   machines; the Jarvis review shows them as one line, outside the owner's counts.
 
 ## Agent API
-All under `/api/agent/*`, header `Authorization: Bearer $JARVIS_AGENT_TOKEN`. JSON in, JSON out. Errors: `{error}` + 4xx/5xx.
+All under `/api/agent/*`, header `Authorization: Bearer $JARVIS_AGENT_TOKEN`. JSON in, JSON out. Errors: `{error}` + 4xx/5xx. A body over 4 MB is refused with 413; a 503 carries a fixed sentence (the detail is in the host's logs). A rejected token is logged on the host with the caller's address.
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
@@ -241,7 +241,7 @@ All under `/api/agent/*`, header `Authorization: Bearer $JARVIS_AGENT_TOKEN`. JS
 | POST | `/api/agent/heartbeat` | `{worker: 'worker'|'weekly', info?}` | `{ok}` |
 | POST | `/api/agent/import` | `{projects?:[], items?:[], reviews?:[]}` bulk upsert (migration) | `{counts}` |
 | GET | `/api/agent/calendar` | `?from=DATE&to=DATE` | `[{start, end, allDay, title, location}]` |
-| GET | `/api/agent/activity` | `?since=ISO` | `[{at, kind, page, detail}]` server-side action log |
+| GET | `/api/agent/activity` | `?since=ISO` | `[{at, kind, page, detail}]` server-side action log (the stored `ip` of each row is not returned) |
 | GET | `/api/agent/usage` | `?since=ISO&until=ISO` (default: the last 7 days) | `{totals: {events, clicks, views, sessions, active_days}, top_clicks: [{page, label, target, section, n}], pages: [{page, views, clicks, dead_ends, exits}], dead_end_pages, sequences: [{from, to, n}], paths: [{path, n}], filters: [{page, filters, n}], backtracks: [{page, via, n}], rarely_used: [{page, label, before, now}], truncated}` aggregate of `click_events`: pages group by path + view (filter codes counted apart in `filters`), and consecutive views of one page count as one visit; 503 when the table is missing |
 | DELETE | `/api/agent/usage` | `?days=90` | `{deleted}` raw click events older than that (retention) |
 

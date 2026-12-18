@@ -12,16 +12,27 @@ import { today } from "@/lib/time";
 import { reviewProposals, settingSuggestions } from "@/lib/docsHub";
 import { cleanIds } from "@/lib/inbox";
 import { isAdviceStatus } from "@/lib/ledger";
+import { BODY_LIMIT, clientIp, readCapped } from "@/lib/request";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 const J = (v: unknown, status = 200) => NextResponse.json(v, { status });
 const bad = (msg: string, status = 400) => J({ error: msg }, status);
+/** A failure the caller can't fix: the detail goes to the host's logs, the answer is a fixed sentence. */
+const unavailable = (what: string, e: unknown) => { console.error(`agent api: ${what}`, e); return J({ error: what }, 503); };
 
 async function handle(req: NextRequest, ctx: Ctx) {
-  if (!agentOk(req)) return bad("Unauthorized", 401);
   const [res] = (await ctx.params).path;
   const m = req.method, sp = req.nextUrl.searchParams;
-  const body = m === "GET" || m === "DELETE" ? {} : await req.json().catch(() => null);
+  if (!agentOk(req)) {
+    console.warn(`agent api: rejected token, ip ${clientIp(req.headers)}, ${m} ${String(res).slice(0, 40)}`); // never the token itself
+    return bad("Unauthorized", 401);
+  }
+  let body: unknown = {};
+  if (m !== "GET" && m !== "DELETE") {
+    const bytes = await readCapped(req, BODY_LIMIT.agent);
+    if (!bytes) return bad("Body too large", 413);
+    try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { body = null; }
+  }
   if (body === null) return bad("Body must be JSON");
   const b = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -186,7 +197,7 @@ async function handle(req: NextRequest, ctx: Ctx) {
       if (!m) return bad("metrics must be an object of numbers, keys like active_users (a-z, 0-9, _)");
       if (!(await D.getProject(b.project_id))) return bad("No such project", 404);
       try { return J({ snapshot: await putMetrics(b.project_id, date, m, typeof b.source === "string" && b.source ? b.source : "manual") }, 201); }
-      catch (e) { return J({ error: `metrics unavailable (has the deploy migrated?): ${(e as Error).message}` }, 503); }
+      catch (e) { return unavailable("metrics unavailable (has the deploy migrated?)", e); }
     }
 
     case "GET reviews": if (sp.get("id")) { const r = await D.getReview(sp.get("id")!); return r ? J([r]) : J([]); }
@@ -226,7 +237,7 @@ async function handle(req: NextRequest, ctx: Ctx) {
       const status = st && isAdviceStatus(st) ? st : undefined;
       if (before && !isDate(before)) return bad("before must be YYYY-MM-DD");
       try { return J(await D.getAdvice({ project: sp.get("project") || undefined, review: sp.get("review") || undefined, status, before, latest: sp.get("latest") === "1", limit: +(sp.get("limit") || 100) })); }
-      catch (e) { return J({ error: `advice unavailable (has the deploy migrated?): ${(e as Error).message}` }, 503); }
+      catch (e) { return unavailable("advice unavailable (has the deploy migrated?)", e); }
     }
     case "PATCH advice": {
       // {review_id, key, status: done|rejected|open, reason?}: a decision on one Top 3 entry.
@@ -283,12 +294,12 @@ async function handle(req: NextRequest, ctx: Ctx) {
       // Weekly aggregate of page views and clicks (top clicks, dead ends, sequences, rarely used). No raw events.
       const since = sp.get("since") || new Date(Date.now() - 7 * 864e5).toISOString(), until = sp.get("until") || new Date().toISOString();
       if (isNaN(Date.parse(since)) || isNaN(Date.parse(until))) return bad("since and until must be ISO dates");
-      try { return J(await usageSummary(since, until)); } catch (e) { return J({ error: `usage unavailable: ${(e as Error).message}` }, 503); }
+      try { return J(await usageSummary(since, until)); } catch (e) { return unavailable("usage unavailable", e); }
     }
     case "DELETE usage": {
       const days = Number(sp.get("days"));
       if (!Number.isFinite(days) || days < 1) return bad("days (>= 1) required");
-      try { return J({ deleted: await pruneClickEvents(days) }); } catch (e) { return J({ error: `prune failed: ${(e as Error).message}` }, 503); }
+      try { return J({ deleted: await pruneClickEvents(days) }); } catch (e) { return unavailable("prune failed", e); }
     }
     case "GET calendar": {
       const from = sp.get("from"), to = sp.get("to");
