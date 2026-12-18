@@ -57,6 +57,7 @@ re-run it and redeploy after changing those.
 | `metrics.sync_minutes` | `1440` | How often the worker fetches the sources and posts a snapshot (`0` = every worker pass). `node agent/metrics.mjs sync` does it now. |
 | `metrics.timeout_seconds` | `30` | Time limit for one source (fetch or command). |
 | `metrics.stale_days` | `7` | A live project whose newest snapshot is this old (or that has none) is named in `doctor`, `node agent/metrics.mjs status` and the Monday reviews. |
+| `metrics.unchanged_days` | `7` | A source that keeps posting the very same numbers for this many days is named in `doctor` and `node agent/metrics.mjs status`, with the day they last changed. `0` turns the check off. See [`metrics.md`](metrics.md). |
 | `metrics.remind` | `true` | Once a week, one todo on today listing the live projects with no source and no numbers typed lately. `false` turns it off. |
 | `metrics.expect` | `[]` | Project ids that should have numbers although they have no website that answers (a channel, an app). |
 | `metrics.skip` | `[]` | Project ids that never need numbers although their site is live (an internal tool, a client site). |

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { scanProjects } from "./projects.mjs";
 import { parseMilestones } from "./structure.mjs";
-import { currentGaps, gapLine, gapOptions } from "./metrics.mjs";
+import { currentGaps, gapLine, gapOptions, currentFrozen, frozenLine, frozenOptions, FROZEN_FIX } from "./metrics.mjs";
 import { CONFIG, CONFIG_EXISTS, CONFIG_ERROR, CONFIG_FILE, PROJECTS_ROOT, ENV_FILE, JARVIS_ROOT, TZ, loadConfig, api } from "./lib.mjs";
 
 let fails = 0, warns = 0;
@@ -74,6 +74,9 @@ else {
       const gaps = await currentGaps(ps).catch((e) => (warn(`product numbers not checked: ${e.message}`), null));
       if (gaps?.length) warn(`${gaps.length} live project(s) with no product numbers in the last ${gapOptions().staleDays} days, so the reviews can't cite one:\n    - ${gaps.map(gapLine).join("\n    - ")}`, "connect a source (metrics.sources.<id> in jarvis.config.json) or type them: `node agent/jarvis.mjs metrics <id> --set users=… --set visits=…`; not a product? add the id to metrics.skip");
       else if (gaps) ok("every live project has product numbers from the last week");
+      // Sources that still post, but the same numbers every day: the job behind them has probably stopped.
+      const frozen = await currentFrozen(ps).catch((e) => (warn(`metrics sources not checked for unchanged numbers: ${e.message}`), null));
+      if (frozen?.length) warn(`${frozen.length} metrics source(s) whose numbers haven't changed in ${frozenOptions().unchangedDays} days or more:\n    - ${frozen.map(frozenLine).join("\n    - ")}`, FROZEN_FIX);
     }
     catch (e) { bad(`API not reachable: ${e.message}`, e.status === 401 ? "the token doesn't match the website's JARVIS_AGENT_TOKEN: re-run `cd app && node scripts/setup.mjs secrets` then redeploy" : "deploy the website (SETUP.md) and check JARVIS_URL"); }
   }

@@ -76,6 +76,7 @@
     "sync_minutes": 1440,
     "timeout_seconds": 30,
     "stale_days": 7,
+    "unchanged_days": 7,
     "remind": true,
     "expect": ["example-channel"],
     "skip": ["example-internal-tool"],

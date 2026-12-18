@@ -119,6 +119,25 @@ A live project has a **gap** when its newest snapshot is `metrics.stale_days` (d
   the projects with no source. A broken source doesn't get a todo; fix it from the log. `metrics.remind: false`
   turns the todo off.
 
+## When a source keeps posting the same numbers
+
+A source can answer every day and still be wrong: when the job that fills it misses its runs (no network, a cron
+that stopped), it repeats its last numbers and every snapshot looks fine. `node agent/metrics.mjs status` and
+`node agent/doctor.mjs` name a source whose numbers haven't changed in `metrics.unchanged_days` (default 7) or more,
+with the day they last changed.
+
+To keep quiet sources from being false alarms, a project is flagged only when all of this holds:
+
+- it has a source and still posts (its newest snapshot is newer than `metrics.stale_days`; a source that stopped is
+  a gap, above), and it is not archived, paused or in `metrics.skip`;
+- its numbers did change at some point: a source that has posted the same numbers since its first snapshot is not
+  flagged, since there is no last change to show (so a new source needs some history first);
+- the same numbers came back on 3 days or more, the first and the last at least `metrics.unchanged_days` apart, so
+  a source you read once a week isn't flagged for one repeat. Every key must be the same; one that moved is enough.
+
+A small product whose numbers really stand still for a week will be named too: raise `metrics.unchanged_days`, or
+set it to `0` to turn the check off. Numbers typed by hand are not checked.
+
 ## Delivery
 
 Computed from the checklist on every visit; the choice follows Kanban flow metrics (throughput, cycle time, work-item
