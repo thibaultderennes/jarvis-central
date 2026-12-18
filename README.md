@@ -6,7 +6,7 @@ Point it at the folder that holds your projects and it gives you:
 
 - **A private website** (password + authenticator app) with your top 3 projects up front (drag to swap), a full
   page per project (checklist, weekly reviews, strategy, and a Settings view for calendar planning, weekly hours,
-  how often the review runs, and the build mode), deadlines and progress charts, a daily list that mixes work and personal todos, and a week view with your Google/Apple calendar in it.
+  how often the review runs, and the build mode), deadlines and progress charts, a daily list of the checklist items due or in progress plus your personal todos, and a week view with your Google/Apple calendar in it.
 - **A Sunday planner** that estimates what's due next week, fits it around your appointments and writes the
   blocks into your Google and Apple calendars.
 - **Monday reviews**: a CEO, a CMO and a product-owner advisor review each active project (what shipped, what

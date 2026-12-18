@@ -29,6 +29,7 @@ import { skillUse, missingSkillsPrompt } from "./skillpacks.mjs";
 import { BUILD_MODES, buildModeFor } from "./projectsettings.mjs";
 import { queueDueReviews, runProjectReview } from "./reviewrun.mjs";
 import { setupProject, queueSetupDue } from "./setup.mjs";
+import { hooksDirOf, hookChanges, hookChangeNote, restoreHooks, snapshotHooks } from "./githooks.mjs";
 
 const VERSION = (() => { try { return fs.readFileSync(path.join(JARVIS_ROOT, "VERSION"), "utf8").trim(); } catch { return "dev"; } })();
 const W = CONFIG.worker || {};
@@ -101,7 +102,9 @@ export function makeWorktree(project, repo, shortId, wanted = null) {
   if (remote) { tryGit(repo.top, "branch", "-D", branch); git(repo.top, "worktree", "add", wt, "-b", branch, `origin/${branch}`); }
   else git(repo.top, "worktree", "add", wt, "-b", branch, `origin/${repo.base}`);
   linkNodeModules(repo.top, wt);
-  return { wt, branch, continued: !!remote };
+  // The run's sandbox can write the shared .git (that is where its commits go) and git hooks live there: remember them
+  // so finishWorktree can refuse to push and put them back if the run touched them (docs/audits, H8.3).
+  return { wt, branch, continued: !!remote, hooks: snapshotHooks(hooksDirOf(gitCommonDir(wt) || path.join(repo.top, ".git"), tryGit(wt, "config", "--get", "core.hooksPath") || "")) };
 }
 
 /** The PR already open for a branch, if any. */
@@ -142,7 +145,18 @@ function commitLeftovers(wt, title) {
   return true;
 }
 
-export function finishWorktree(repo, wt, branch, reply, modeLine = "") {
+export function finishWorktree(repo, wt, branch, reply, modeLine = "", hooksBefore = null) {
+  // Before anything runs git in this repository again: did the run write in the shared hooks directory? If it did,
+  // the push below would execute whatever it left there, outside the sandbox. Put them back and open nothing.
+  if (hooksBefore) {
+    const changes = hookChanges(hooksBefore.prints, snapshotHooks(hooksBefore.dir).prints);
+    if (changes.names.length) {
+      const restored = restoreHooks(hooksBefore, changes);
+      tryGit(repo.top, "worktree", "remove", "--force", wt);
+      tryGit(repo.top, "branch", "-D", branch);
+      return { pr_url: null, commits: 0, hooks: { ...changes, restored, note: hookChangeNote(changes, restored) } };
+    }
+  }
   let pr_url = null;
   const ahead = Number(tryGit(wt, "rev-list", "--count", `origin/${repo.base}..HEAD`) || 0);
   const pushed = Number(tryGit(wt, "rev-list", "--count", `origin/${branch}..HEAD`) ?? ahead) > 0;
@@ -158,7 +172,7 @@ export function finishWorktree(repo, wt, branch, reply, modeLine = "") {
   }
   tryGit(repo.top, "worktree", "remove", "--force", wt);
   if (!ahead) tryGit(repo.top, "branch", "-D", branch);
-  return { pr_url, commits: ahead };
+  return { pr_url, commits: ahead, hooks: null };
 }
 
 /** How many times worker.timeout_minutes a code run may take: a website twice, a Lugh build 1.5 times. */
@@ -259,9 +273,9 @@ async function handle(message, projects) {
     catch (e) { log("website skills failed", e.message); }
   }
   const wantedBuild = W.allow_build !== false && (website || message.mode === "build" || (message.mode === "auto" && !!repo));
-  let mode = wantedBuild && repo ? "code" : "answer", cwd = dir, wt = null, branch = null;
+  let mode = wantedBuild && repo ? "code" : "answer", cwd = dir, wt = null, branch = null, hooks = null;
   if (mode === "code") {
-    try { ({ wt, branch } = makeWorktree(project, repo, shortId, item ? `jarvis/item-${item.id}` : website ? `jarvis/website-${shortId}` : null)); cwd = wt; }
+    try { ({ wt, branch, hooks } = makeWorktree(project, repo, shortId, item ? `jarvis/item-${item.id}` : website ? `jarvis/website-${shortId}` : null)); cwd = wt; }
     catch (e) { log("worktree failed, answer mode", message.id, e.message); mode = "answer"; }
   }
   // Build mode (project Settings, else worker.build_mode): Lugh loads the agent-skills pack for this run. Website runs have their own pack.
@@ -339,11 +353,12 @@ async function handle(message, projects) {
   // The PR body and the inbox reply say which build mode ran.
   const modeLine = [buildMode ? `Built by ${BUILD_MODES[buildMode].label}${lugh ? ` with ${Object.keys(lugh.skills).length} skills from addyosmani/agent-skills (${LUGH_PLUGIN})` : ""}.` : "", skillsLine].filter(Boolean).join(" ");
   reply += lughNote;
-  let pr_url = null, commits = 0;
+  let pr_url = null, commits = 0, hookBlock = null;
   if (wt) {
-    try { ({ pr_url, commits } = finishWorktree(repo, wt, branch, reply, modeLine)); }
+    try { ({ pr_url, commits, hooks: hookBlock } = finishWorktree(repo, wt, branch, reply, modeLine, hooks)); }
     catch (e) { log("push/PR failed", message.id, e.message); reply += `\n\n**The branch \`${branch}\` has commits but the PR could not be opened:** ${e.message.split("\n")[0]}`; }
   }
+  if (hookBlock) { log("git hooks changed by the run, nothing pushed", message.id, hookBlock.names.slice(0, 6)); reply += `\n\n**${hookBlock.note}**`; }
   if (pr_url) reply += `\n\n**PR:** ${pr_url} (not merged)`;
   if (modeLine) reply += `\n\n_${modeLine}_`;
   if (pr_url && leftovers) reply += "\n\n_The run left edits uncommitted; the worker committed them as the last commit on the PR. Review it before merging._";
@@ -353,7 +368,7 @@ async function handle(message, projects) {
   if (item) {
     // The item shows the outcome: a PR awaiting the owner, or why the run stopped. It never stays "working".
     const ok = !!pr_url && !needsYou;
-    const why = needsYou ? reply.replace(/^\s*NEEDS YOU:\s*/i, "").split("\n")[0].slice(0, 300) : !repo ? "This project has no git repository with a remote, so nothing could be built." : !commits ? `Claude finished without changing any file.${denied.length ? ` Denied: ${[...new Set(denied)].slice(0, 3).join("; ").slice(0, 300)}` : ""}` : !pr_url ? "The branch has commits but the pull request could not be opened." : "";
+    const why = hookBlock ? hookBlock.note : needsYou ? reply.replace(/^\s*NEEDS YOU:\s*/i, "").split("\n")[0].slice(0, 300) : !repo ? "This project has no git repository with a remote, so nothing could be built." : !commits ? `Claude finished without changing any file.${denied.length ? ` Denied: ${[...new Set(denied)].slice(0, 3).join("; ").slice(0, 300)}` : ""}` : !pr_url ? "The branch has commits but the pull request could not be opened." : "";
     await api("PATCH", "/api/agent/items", { project_id: project.id, id: item.id, build_status: ok ? "pr_open" : "failed", pr_url: pr_url || item.pr_url || null, build_note: ok ? "" : why.slice(0, 500) }).catch((e) => log("item build update failed", item.id, e.message));
   }
   log("done", message.id, { status, pr_url, cost_usd: res.cost_usd, duration_s: res.duration_s });

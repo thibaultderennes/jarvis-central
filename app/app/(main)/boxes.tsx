@@ -1,6 +1,8 @@
 import Link from "next/link";
 import * as D from "@/lib/data";
 import { getEvents, calendarConfigured } from "@/lib/calendar";
+import { daysWork } from "@/lib/board";
+import { itemsOnce, projectsOnce } from "@/lib/once";
 import { computeNeeds, type Need } from "@/lib/needs";
 import { addDays, daysBetween, fmtDate, isoInTZ, mondayOf, today, TZ } from "@/lib/time";
 import { cap, REVIEW_WHEN } from "@/lib/instance";
@@ -14,6 +16,8 @@ import { EmptyArt } from "@/components/brand";
 import OverdueQueue from "@/components/OverdueQueue";
 import { overdueQueue } from "@/lib/overdue";
 import Markdown from "@/components/Markdown";
+import Meetings from "@/components/Meetings";
+import { upcomingMeetings } from "@/lib/meetings";
 import { AckButton, AddAllButton, ReviewFold } from "@/components/ReviewActions";
 
 /** What every box may read, loaded once per request and only when a box on the open tab asks for it. */
@@ -22,7 +26,7 @@ const once = <T,>(f: () => Promise<T>) => { let p: Promise<T> | undefined; retur
 export function makeCtx(q: { w?: string; bucket?: string; proj?: string }) {
   const t = today();
   const base = once(async () => {
-    const [projects, items, msgs, reviews, latest] = await Promise.all([D.getProjects(), D.getItems(), D.getMessages({ limit: 200 }), D.getReviews({ limit: 40 }), D.latestProjectReviews()]);
+    const [projects, items, msgs, reviews, latest] = await Promise.all([projectsOnce(), itemsOnce(), D.getMessages({ limit: 200 }), D.getReviews({ limit: 40 }), D.latestProjectReviews()]);
     const { featured, others } = D.splitFeatured(projects);
     const topIds = new Set(featured.map((p) => p.id));
     const byId = Object.fromEntries(projects.map((p) => [p.id, p]));
@@ -32,8 +36,9 @@ export function makeCtx(q: { w?: string; bucket?: string; proj?: string }) {
   return {
     t, q, base,
     todayCal: once(() => getEvents(t, t)),
-    todos: once(() => D.getTodos(t, t)),
-    week: once(() => Promise.all([getEvents(t, addDays(t, 6)), D.getTodos(t, addDays(t, 6))])),
+    // What each day lists and counts (checklist items + personal todos), from the same source as Today and Week.
+    day: once(async () => (await daysWork(t, t)).days[t]),
+    week: once(() => Promise.all([getEvents(t, addDays(t, 6)), daysWork(t, addDays(t, 6))])),
     timeline: once(() => timelineData({ shift: Number(q.w) || 0 })),
     insights: once(() => D.insights()),
     sprints: once(() => D.getSprints({ from: mondayOf(t), to: addDays(mondayOf(t), 6) }).catch(() => [] as D.Sprint[])),
@@ -202,23 +207,30 @@ async function timeline(c: Ctx) { return <Timeline data={await c.timeline()} />;
 async function milestones(c: Ctx) { return <MilestoneList data={await c.timeline()} />; }
 
 async function calendar(c: Ctx) {
-  const [[cal, todos], { byId }] = await Promise.all([c.week(), c.base()]);
-  if (!calendarConfigured() && !todos.length) return <div className="empty">Connect a calendar (SETUP.md, Calendars) to see the week here.</div>;
+  const [[cal, work], { byId }] = await Promise.all([c.week(), c.base()]);
+  if (!calendarConfigured() && !Object.values(work.days).some((d) => d.total)) return <div className="empty">Connect a calendar (SETUP.md, Calendars) to see the week here.</div>;
   const days = Array.from({ length: 7 }, (_, i) => addDays(c.t, i));
   return (
     <ul className="dweek">
       {days.map((d) => {
-        const ev = cal.events.filter((e) => e.date === d), td = todos.filter((x) => x.date === d);
+        const ev = cal.events.filter((e) => e.date === d), td = work.days[d];
+        const names = [...td.open, ...td.done].map((r) => `${r.item.title}${byId[r.item.project_id] ? ` (${byId[r.item.project_id].name})` : ""}`).concat(td.personal.map((x) => x.title));
         return (
           <li key={d} className={d === c.t ? "cur" : undefined}>
             <span className="dd">{d === c.t ? "Today" : new Date(d + "T12:00:00Z").toLocaleDateString("en-CA", { timeZone: "UTC", weekday: "short", day: "numeric" })}</span>
             <span className="de">{ev.length ? ev.slice(0, 3).map((e) => `${e.allDay ? "" : (e.startTime || "") + " "}${e.title}`).join(" · ") : <span className="due">No events</span>}{ev.length > 3 ? ` +${ev.length - 3}` : ""}</span>
-            <span className="due" title={td.map((x) => `${x.title}${x.project_id && byId[x.project_id] ? ` (${byId[x.project_id].name})` : ""}`).join("\n")}>{td.length ? `${td.filter((x) => x.done).length}/${td.length} todos` : ""}</span>
+            <span className="due" title={names.join("\n")}>{td.total ? `${td.nDone}/${td.total} done` : ""}</span>
           </li>
         );
       })}
     </ul>
   );
+}
+
+/** Meetings in the same 7 days as "This week": the ones not over yet, each with its join link when it has one. */
+async function meetings(c: Ctx) {
+  const [cal] = await c.week();
+  return <Meetings events={upcomingMeetings(cal.events, new Date())} today={c.t} tomorrow={addDays(c.t, 1)} on={calendarConfigured()} error={cal.error} />;
 }
 
 /* ---- Stats ---- */
@@ -258,7 +270,7 @@ async function time(c: Ctx) {
   return rows.length ? <HBars rows={rows} format="minutes" /> : <div className="empty">This fills in after the first Monday review reads your Claude sessions for the week.</div>;
 }
 
-export const RENDER: Record<string, (c: Ctx) => Promise<React.ReactNode>> = { needs, overdue, top3, reviews, sprints, inbox, timeline, milestones, calendar, burnups, pace, owners, finished, daily, rhythm, ahead, time };
+export const RENDER: Record<string, (c: Ctx) => Promise<React.ReactNode>> = { needs, overdue, top3, reviews, sprints, inbox, timeline, milestones, calendar, meetings, burnups, pace, owners, finished, daily, rhythm, ahead, time };
 
 /** One-line hints shown in a box's title bar. */
 export async function hintsFor(c: Ctx, ids: string[]): Promise<Record<string, string>> {
@@ -268,5 +280,6 @@ export async function hintsFor(c: Ctx, ids: string[]): Promise<Record<string, st
   if (ids.includes("timeline")) { const d = await c.timeline(); out.timeline = `${fmtDate(d.from)} – ${fmtDate(d.to)}`; }
   if (ids.includes("time")) { const { reviews } = await c.base(); const w = reviews.find((r) => r.type === "project")?.week_start; if (w) out.time = `week of ${fmtDate(w)}`; }
   if (ids.includes("calendar")) out.calendar = `next 7 days · ${TZ.split("/").pop()?.replace("_", " ")}`;
+  if (ids.includes("meetings") && calendarConfigured()) out.meetings = "next 7 days";
   return out;
 }

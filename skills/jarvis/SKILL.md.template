@@ -42,5 +42,5 @@ go through a branch + PR, and get a CHANGELOG line.
 
 ## What runs by itself (`node {{REPO}}/agent/schedule.mjs show`)
 - worker: inbox → `claude -p` in the project (code only on a `jarvis/<id>` branch + PR, never merges).
-- planner: the week's plan → todos + Google/Apple calendars.
+- planner: the week's plan → blocks on Today/Week + Google/Apple calendars (no todos; work is checklist items, todos are personal tasks).
 - weekly: per-project advisor reviews, recap, "working with AI" coaching, Jarvis usage review.

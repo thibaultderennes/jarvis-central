@@ -9,6 +9,9 @@ import { HBars } from "@/components/Charts";
 import { getPlan } from "@/lib/plan";
 import { cap, PLAN_WHEN } from "@/lib/instance";
 import { TZ } from "@/lib/time";
+import { calendarConfigured, getEvents } from "@/lib/calendar";
+import { upcomingMeetings } from "@/lib/meetings";
+import Meetings from "@/components/Meetings";
 import "../today/board.css";
 import { Glyph, HeaderVec } from "@/components/brand";
 
@@ -19,7 +22,9 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   const home = mondayOf(weekday(t) === 6 ? addDays(t, 1) : t);
   const w = isDate(sp.w) ? mondayOf(sp.w) : home;
   const days = Array.from({ length: 7 }, (_, i) => addDays(w, i));
-  const [data, plan] = await Promise.all([boardData(days[0], days[6]), getPlan(w)]);
+  // Upcoming meetings sit on the week you're in (not on past or later weeks), and only once a calendar is connected.
+  const showMeetings = w === home && calendarConfigured();
+  const [data, plan, cal] = await Promise.all([boardData(days[0], days[6]), getPlan(w), showMeetings ? getEvents(t, addDays(t, 6)) : null]);
   const pname = Object.fromEntries(data.projects.map((p) => [p.id, p]));
   const mins = (a: string, b: string) => (+b.slice(0, 2) * 60 + +b.slice(3)) - (+a.slice(0, 2) * 60 + +a.slice(3));
   const perProject = plan ? Object.entries(plan.blocks.reduce<Record<string, number>>((acc, b) => ({ ...acc, [b.project_id]: (acc[b.project_id] || 0) + mins(b.start, b.end) }), {})) : [];
@@ -28,7 +33,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
       <div className="hello">
         <div>
           <h1 className="page"><Glyph n="week" />Week of {fmtDate(w, { month: "long", day: "numeric" })}</h1>
-          <p className="sub">Overdue work first, then the week: each day shows its appointments, what&apos;s due (critical first) and your todos, with the load against a day of focus. Drag todos between days.</p>
+          <p className="sub">Overdue work first, then the week: each day shows its appointments, the checklist items due or planned that day (with their plan block) and your personal todos, with the load against a day of focus. Drag todos between days.</p>
         </div>
         <HeaderVec n="week" />
         <nav className="daynav" aria-label="Change week">
@@ -55,8 +60,14 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
             </div>
             <div className="pb" style={{ borderLeft: "1px solid var(--line-2)" }}>{plan.notes_md ? <Markdown>{plan.notes_md}</Markdown> : <span className="due">No notes</span>}</div>
           </div>
-        ) : <div className="empty">No plan for this week yet. {cap(PLAN_WHEN)} your Mac looks at what&apos;s due, estimates each item, and fits it around your calendar. The blocks land here as todos and in a &ldquo;Jarvis · work plan&rdquo; Google Calendar.</div>}
+        ) : <div className="empty">No plan for this week yet. {cap(PLAN_WHEN)} your Mac looks at what&apos;s due, estimates each item, and fits it around your calendar. Each block shows on its day here, next to its checklist item, and in a &ldquo;Jarvis · work plan&rdquo; Google Calendar.</div>}
       </section>
+      {cal && (
+        <section className="panel" aria-labelledby="h-meetings">
+          <div className="ph"><h2 className="ph-t" id="h-meetings">Upcoming meetings</h2><span className="sp" /><span className="hint">next 7 days</span></div>
+          <div className="pb"><Meetings events={upcomingMeetings(cal.events, new Date())} today={t} tomorrow={addDays(t, 1)} on error={cal.error} /></div>
+        </section>
+      )}
       <Board mode="week" days={days} {...data} />
       <LogOpen kind="calendar_view" page="/week" id={w} detail={{ via: "week", week: w }} />
     </>

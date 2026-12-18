@@ -1,4 +1,6 @@
 import { q, sql } from "./db";
+import { isOpen, isClosed } from "./itemStatus";
+import { clientIp } from "./request";
 import { addDays, mondayOf, today, TZ } from "./time";
 import { itemUpdate, projectUpsert } from "./sqlbuild";
 import type { BuildMode } from "./projectSettings";
@@ -37,9 +39,7 @@ export type Item = {
 };
 /** A dated batch of one project's items. `start`/`end` are inclusive YYYY-MM-DD. */
 export type Sprint = { id: string; project_id: string; name: string; start: string; end: string; created_at: string };
-/** Open = still to be worked on. Done and cancelled items are closed: out of every count, deadline and load. */
-export const isOpen = (i: { status: string }) => i.status === "todo" || i.status === "doing";
-export const isClosed = (i: { status: string }) => !isOpen(i);
+export { isOpen, isClosed };
 export type Cost = {
   id: string; project_id: string | null; name: string; amount: number; currency: string; period: "week" | "month" | "year";
   next_renewal: string | null; notes: string; active: boolean; created_at: string; updated_at: string;
@@ -573,8 +573,17 @@ export async function kvGet<T = unknown>(key: string): Promise<{ value: T; updat
 export async function kvSet(key: string, value: unknown) {
   await sql()`insert into kv (key, value) values (${key}, ${JSON.stringify(value)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
 }
+/** The address of the request being served, when there is one (null in a script or when the host sends none). */
+async function requestIp(): Promise<string | null> {
+  try { const { headers } = await import("next/headers"); const ip = clientIp(await headers()); return ip === "unknown" ? null : ip; } catch { return null; }
+}
 export async function logActivity(kind: string, page: string | null, detail: Record<string, unknown> = {}) {
-  try { await sql()`insert into activity (kind, page, detail) values (${kind}, ${page}, ${JSON.stringify(detail)})`; } catch { /* never block a user action on telemetry */ }
+  const d = JSON.stringify(detail);
+  try { await sql()`insert into activity (kind, page, detail, ip) values (${kind}, ${page}, ${d}, ${await requestIp()})`; }
+  catch {
+    // A database that hasn't run the migration adding activity.ip yet still gets the row. Never block a user action on telemetry.
+    try { await sql()`insert into activity (kind, page, detail) values (${kind}, ${page}, ${d})`; } catch {}
+  }
 }
 export async function getActivity(since: string) {
   const rows = await sql()`select at, kind, page, detail from activity where at >= ${since} order by at limit 5000`;
@@ -619,7 +628,8 @@ export async function insights(project?: string): Promise<{ projects: Insight[];
   const [projects, items, ev, td, ms] = await Promise.all([
     getProjects(), getItems(),
     sql()`select project_id, field, old, new, at from item_events where at >= ${from}::date - 1`,
-    sql()`select done_at from todos where done and done_at >= ${from}::date - 1`,
+    // Personal todos only: a todo linked to an item is ticked with it, and the item is already counted as done.
+    sql()`select done_at from todos where done and item_id is null and done_at >= ${from}::date - 1`,
     sql()`select created_at from messages where created_at >= ${from}::date - 1`,
   ]);
   const out: Insight[] = [];

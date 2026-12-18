@@ -1,7 +1,16 @@
 import ical, { type CalendarResponse, type VEvent } from "node-ical";
 import { addDays, isoInTZ, timeInTZ, TZ } from "./time";
+import { joinLink, PLAN_NOTE, type JoinLink } from "./meetings";
 
-export type CalEvent = { id: string; date: string; start: string; end: string; startTime: string | null; endTime: string | null; allDay: boolean; title: string; location: string; calendar: number };
+/**
+ * One event on one day.
+ * `busy`: the event takes time out of the day. False for one marked free (TRANSP:TRANSPARENT) and for a focus block
+ * the Sunday plan wrote itself, when its plan calendar is among the feeds: that block is the work, not a meeting.
+ * `join`: the event's Meet/Zoom/Teams link when its URL, location or description holds one (known hosts only), else null.
+ */
+export type CalEvent = { id: string; date: string; start: string; end: string; startTime: string | null; endTime: string | null; allDay: boolean; title: string; location: string; calendar: number; join: JoinLink | null; busy: boolean };
+/** An iCal text value: plain, or `{ val, params }` when the property carries parameters (LANGUAGE, ALTREP). */
+const text = (v: unknown): string => (typeof v === "string" ? v : typeof (v as { val?: unknown })?.val === "string" ? (v as { val: string }).val : "");
 
 // Google Calendar → Settings → your calendar → "Secret address in iCal format". Several allowed, comma-separated.
 // Apple (iCloud): Calendar app → share the calendar as "Public Calendar" → webcal:// link. Stored in APPLE_ICS_URLS.
@@ -36,6 +45,12 @@ export async function getEvents(from: string, to: string): Promise<{ events: Cal
         for (const inst of ical.expandRecurringEvent(ev, { from: lo, to: hi, expandOngoing: true })) {
           const s = new Date(inst.start), e = new Date(inst.end || inst.start);
           const allDay = !!inst.isFullDay;
+          // An edited occurrence of a repeating event carries its own link; the description is read here and not sent on.
+          const src = (inst.event || ev) as VEvent & { "GOOGLE-CONFERENCE"?: unknown };
+          const location = text(src.location);
+          const description = text(src.description);
+          const busy = String((src as { transparency?: unknown }).transparency || "").toUpperCase() !== "TRANSPARENT" && !description.includes(PLAN_NOTE);
+          const join = allDay ? null : joinLink(text(src["GOOGLE-CONFERENCE"]), text(src.url), location, description);
           // all-day dates are floating calendar dates: read them in UTC, not shifted by timezone
           const sd = allDay ? s.toISOString().slice(0, 10) : isoInTZ(s, TZ);
           const ed = allDay ? addDays(e.toISOString().slice(0, 10), -1) : isoInTZ(e, TZ);
@@ -47,7 +62,7 @@ export async function getEvents(from: string, to: string): Promise<{ events: Cal
               startTime: allDay || d !== sd ? null : timeInTZ(s), endTime: allDay || d !== ed ? null : timeInTZ(e),
               allDay: allDay || (d !== sd && d !== ed),
               title: (typeof summary === "string" ? summary : (summary as { val?: string })?.val) || "(busy)",
-              location: typeof ev.location === "string" ? ev.location : "", calendar: ci,
+              location, calendar: ci, join, busy,
             });
           }
         }

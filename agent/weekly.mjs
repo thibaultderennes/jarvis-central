@@ -26,7 +26,7 @@ import { runClaude } from "./claude.mjs";
 import { reviewEvery, reviewWindow } from "./projectsettings.mjs";
 import { metricsGaps, gapLine, gapOptions, sourceList } from "./metrics.mjs";
 import { ROLES, ADVISOR_TOOLS, STANCE, personaFor, oneLiner, memoryDirs, advisorPrompt, synthesisPrompt } from "./advisors.mjs";
-import { REPORTS, shortenBundle, jarvisFirst, failedBody } from "./weeklyrun.mjs";
+import { REPORTS, shortenBundle, jarvisFirst, failedBody, weekWork, shareLine } from "./weeklyrun.mjs";
 import { HEADLESS, REVIEW_SOURCES, prepareReviewSkills, reviewSet, reviewSkillsBrief, skillUse, missingReviewSkillsPrompt, wordCount } from "./skillpacks.mjs";
 
 const log = makeLog("weekly");
@@ -152,7 +152,7 @@ const JSON_RULES = (withVerdict) => `Output ONLY one JSON object, no prose befor
 Rules: no invented numbers or facts; every claim must come from the bundle or from files you read. Use checklist item codes in backticks (e.g. \`b-x\`). Plain, direct sentences.`;
 
 const recapPrompt = (W, file) => `You write ${OWNER}'s weekly recap across all projects for ${W.startDate}..${W.lastDate}. ${SCEPTIC}
-Read the bundle at ${file}: every project review of the week, their daily todo stats (planned vs done, work vs life), where Claude Code session time went per project, calendar load per day, and the deadlines. When it opens with "Last week's Top 3", the recap is posted with that section on top: don't repeat it, but say in your sections what was followed through and what was ignored.
+Read the bundle at ${file}: every project review of the week, the work and personal tasks per day (checklist items due vs done, and personal todos), with the share of items due this week that got done, where Claude Code session time went per project, calendar load per day, and the deadlines. When it opens with "Last week's Top 3", the recap is posted with that section on top: don't repeat it, but say in your sections what was followed through and what was ignored.
 body_md sections ("## " headings): ## What worked ## What went well ## What didn't ## Where the time went (time and output per project vs where the nearest deadlines are; call out a mismatch plainly) ## Life and work (planned vs done, overload days) ## One change for next week (one, concrete).
 ${JSON_RULES(false)}`;
 
@@ -483,6 +483,8 @@ async function main() {
 
   let recap = null, coaching = null;
   const todos = await get("/api/agent/todos" + qs({ from: W.startDate, to: W.lastDate }), []);
+  // Work is counted on checklist items (due in the period, done or not); todos are personal tasks (agent/weeklyrun.mjs weekWork).
+  const work = weekWork({ items: await get("/api/agent/items", []), todos, from: W.startDate, to: W.lastDate });
 
   // ---------- recap ----------
   // The recap opens with each project's previous Top 3 and what happened to it (the ledger, written here, not by the model).
@@ -502,15 +504,10 @@ async function main() {
       L.push("");
     }
     L.push(...gapLines);
-    L.push("## Daily todos (planned = on that date, done = ticked)");
-    for (let i = 0; i < 7; i++) {
-      const d = addDays(W.startDate, i), ts = todos.filter((t) => t.date === d);
-      const c = (f) => ts.filter(f).length;
-      L.push(`- ${fmtDay(d)}: ${ts.length} planned, ${c((t) => t.done)} done | work ${c((t) => t.kind !== "life")} (${c((t) => t.kind !== "life" && t.done)} done) | life ${c((t) => t.kind === "life")} (${c((t) => t.kind === "life" && t.done)} done)`);
-    }
-    const perProj = {};
-    for (const t of todos) if (t.kind !== "life" && t.project_id) { const a = (perProj[t.project_id] ||= { planned: 0, done: 0 }); a.planned++; if (t.done) a.done++; }
-    L.push(`work todos per project: ${JSON.stringify(perProj)}`, "");
+    L.push("## Work and personal tasks per day (work = checklist items due that day; personal = todos with no checklist item)");
+    L.push(`Checklist items due in the period, yours or shared: ${shareLine(work.yours)} done. This share is the north-star number. Every owner: ${shareLine(work.all)}.`);
+    for (const d of work.perDay) L.push(`- ${fmtDay(d.date)}: work ${d.due} due (${d.done} done) | personal ${d.personal} (${d.personalDone} done)`);
+    L.push(`items due per project: ${JSON.stringify(work.perProject)}`, "");
     L.push("## Claude Code session time per directory", ...Object.entries(statsByCwd(sessions)).map(([cwd, a]) => `- ${cwd.replace(HOME, "~")}: ${a.sessions} sessions, ~${a.activeMinutes} min, ${a.humanTurns} messages`), "");
     const cal = await get("/api/agent/calendar" + qs({ from: W.startDate, to: W.lastDate }), []);
     L.push("## Calendar events per day");
@@ -566,7 +563,8 @@ async function main() {
       `by kind: ${JSON.stringify(byKind)}`, `by page: ${JSON.stringify(count((a) => a.page || "—"))}`,
       `by day: ${JSON.stringify(count((a) => a.at && new Date(a.at).toLocaleDateString("en-CA", { timeZone: TZ })))}`,
       `by hour (local): ${JSON.stringify(count(hour))}`, `tracked kinds never used: ${known.filter((k) => !byKind[k]).join(", ") || "none"}`, "",
-      `## Todos: ${todos.length} planned this week, ${todos.filter((t) => t.done).length} done, ${todos.filter((t) => t.kind === "life").length} life / ${todos.filter((t) => t.kind !== "life").length} work, ${todos.filter((t) => t.item_id).length} linked to checklist items`, "",
+      `## Work: checklist items due this week, yours or shared: ${shareLine(work.yours)} done; every owner: ${shareLine(work.all)}`,
+      `## Personal todos: ${work.personal.planned} this week, ${work.personal.done} done (todos linked to a checklist item are counted as that item, not here)`, "",
       `## Messages: ${msgs.length}; statuses ${JSON.stringify(msgs.reduce((m, x) => ((m[x.status] = (m[x.status] || 0) + 1), m), {}))}`,
       `worker turnaround minutes: ${turn.length ? `median ${turn[Math.floor(turn.length / 2)].toFixed(1)}, max ${turn[turn.length - 1].toFixed(1)}` : "n/a"}; cost $${msgs.reduce((s, m) => s + (m.meta?.cost_usd || 0), 0).toFixed(2)}; PRs opened ${msgs.filter((m) => m.meta?.pr_url).length}`, "",
       ...(tracking ? usageLines(clicks) : ["## Clicks and page views", "tracking is off (usage.track_clicks: false): no flow data", ""]),
