@@ -574,3 +574,16 @@ a.pill.blocked { text-decoration: none; }
 .chip:hover:not([aria-pressed="true"]) { background: var(--surface-2); border-color: var(--ink-3); }
 .chip:active { transform: translateY(1px); }
 @media (prefers-reduced-motion: reduce) { .btn, .chip { transition: none; } .btn:active, .chip:active { transform: none; } }
+
+/* Upcoming meetings (Home box and Week): day, time, title, join link. */
+.meets { list-style: none; margin: 0; padding: 0; }
+.meets li { display: grid; grid-template-columns: 76px 92px minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; padding: var(--s-2) 0; border-top: 1px solid var(--line-2); font-size: 13px; }
+.meets li:first-child { border-top: 0; }
+.meets .md { color: var(--ink-2); } .meets li.cur .md { color: var(--signal-ink); font-weight: 600; }
+.meets .mt { font-family: var(--mono); font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meets .mn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.meets .btn { text-decoration: none; white-space: nowrap; }
+@media (max-width: 600px) {
+  .meets li { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--s-1); }
+  .meets .mn { grid-column: 1; } .meets .btn, .meets li > .due { grid-column: 2; grid-row: 1 / span 3; }
+}

@@ -30,14 +30,15 @@ export const BOXES: Record<string, { tab: Tab; section: string; title: string; w
   timeline: { tab: "home", section: "timeline", title: "Timeline", what: "Milestones, due dates, sprints and planned blocks, 10 weeks", at: [0, 18, 12, 8] },
   milestones: { tab: "home", section: "timeline", title: "Upcoming milestones", what: "The next dated milestones from each PRD", at: [0, 26, 7, 4] },
   calendar: { tab: "home", section: "timeline", title: "This week", what: "Calendar events and planned focus, 7 days", at: [7, 26, 5, 4] },
-  burnups: { tab: "home", section: "stats", title: "Will each project make its next deadline?", what: "Burn-ups against each next milestone", at: [0, 30, 12, 4], fold: true },
-  pace: { tab: "home", section: "stats", title: "Pace vs needed", what: "Items finished per week against what the next deadline needs", at: [0, 31, 6, 5], fold: true },
-  owners: { tab: "home", section: "stats", title: "Who it's waiting on", what: "Open checklist items by owner", at: [6, 31, 6, 5], fold: true },
-  finished: { tab: "home", section: "stats", title: "Finished per week", what: "Checklist items done, last 4 weeks", at: [0, 32, 6, 5], fold: true },
-  daily: { tab: "home", section: "stats", title: "Added and finished", what: "Items added and finished per day, week or month", at: [6, 32, 6, 5], fold: true },
-  rhythm: { tab: "home", section: "stats", title: "Your rhythm", what: "Items finished, todos ticked and messages sent per day", at: [0, 33, 6, 4], fold: true },
-  ahead: { tab: "home", section: "stats", title: "Work ahead", what: "Open items due in the next 4 weeks", at: [6, 33, 6, 5], fold: true },
-  time: { tab: "home", section: "stats", title: "Where your time went", what: "Active minutes in Claude sessions per project, last week", at: [0, 34, 6, 4], fold: true },
+  meetings: { tab: "home", section: "timeline", title: "Upcoming meetings", what: "Meetings in the next 7 days, with their Meet, Zoom or Teams link", at: [0, 30, 12, 4] },
+  burnups: { tab: "home", section: "stats", title: "Will each project make its next deadline?", what: "Burn-ups against each next milestone", at: [0, 34, 12, 4], fold: true },
+  pace: { tab: "home", section: "stats", title: "Pace vs needed", what: "Items finished per week against what the next deadline needs", at: [0, 35, 6, 5], fold: true },
+  owners: { tab: "home", section: "stats", title: "Who it's waiting on", what: "Open checklist items by owner", at: [6, 35, 6, 5], fold: true },
+  finished: { tab: "home", section: "stats", title: "Finished per week", what: "Checklist items done, last 4 weeks", at: [0, 36, 6, 5], fold: true },
+  daily: { tab: "home", section: "stats", title: "Added and finished", what: "Items added and finished per day, week or month", at: [6, 36, 6, 5], fold: true },
+  rhythm: { tab: "home", section: "stats", title: "Your rhythm", what: "Items finished, todos ticked and messages sent per day", at: [0, 37, 6, 4], fold: true },
+  ahead: { tab: "home", section: "stats", title: "Work ahead", what: "Open items due in the next 4 weeks", at: [6, 37, 6, 5], fold: true },
+  time: { tab: "home", section: "stats", title: "Where your time went", what: "Active minutes in Claude sessions per project, last week", at: [0, 38, 6, 4], fold: true },
 };
 
 /** Where an old `?tab=` link lands on the one page. */

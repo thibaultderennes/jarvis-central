@@ -60,7 +60,8 @@ Today shows: the list with its load, the agenda, and (folded) overdue, plan left
 Someday. It leaves out: dragging backlog items onto the list (use + Today), dragging todos into Someday (use ↓),
 habits, and anything without a due date that is not in progress.
 
-Week shows: the Sunday plan summary; the overdue strip; seven days with events, due items, todos and load; the
+Week shows: the Sunday plan summary; the meetings of the next 7 days with their join links (on the current week,
+when a calendar is connected); the overdue strip; seven days with events, due items, todos and load; the
 backlog. It leaves out: multi-week views, and a re-flow of the plan when a day is over capacity (the planner
 runs on Sunday; the bar tells you to move something by hand).
 
