@@ -571,6 +571,8 @@ export async function kvGet<T = unknown>(key: string): Promise<{ value: T; updat
   return rows[0] ? { value: rows[0].value as T, updated_at: ts(rows[0].updated_at)! } : null;
 }
 export async function kvSet(key: string, value: unknown) {
+  // The session epoch only ever goes up, through bumpSessionEpoch (lib/sessionEpoch.ts): never a plain write.
+  if (key.startsWith("session.")) throw new Error("session keys are not written through kvSet");
   await sql()`insert into kv (key, value) values (${key}, ${JSON.stringify(value)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
 }
 /** The address of the request being served, when there is one (null in a script or when the host sends none). */

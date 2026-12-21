@@ -30,6 +30,7 @@ import { BUILD_MODES, buildModeFor } from "./projectsettings.mjs";
 import { queueDueReviews, runProjectReview } from "./reviewrun.mjs";
 import { setupProject, queueSetupDue } from "./setup.mjs";
 import { hooksDirOf, hookChanges, hookChangeNote, restoreHooks, snapshotHooks } from "./githooks.mjs";
+import { prMergeRefusal } from "./prurl.mjs";
 
 const VERSION = (() => { try { return fs.readFileSync(path.join(JARVIS_ROOT, "VERSION"), "utf8").trim(); } catch { return "dev"; } })();
 const W = CONFIG.worker || {};
@@ -421,6 +422,13 @@ async function mergeApproved(projects, log) {
   for (const it of items) {
     const project = projects.find((p) => p.id === it.project_id);
     const repo = project?.dir && fs.existsSync(project.dir) ? repoInfo(project.dir) : null;
+    // Belt and braces with the API's shape check: merge only a PR in this project's own repository, never another one.
+    const refusal = repo ? prMergeRefusal(it.pr_url, repo.origin) : null;
+    if (refusal) {
+      await api("PATCH", "/api/agent/items", { project_id: it.project_id, id: it.id, build_status: "failed", build_note: `Not merged: ${refusal}. Check the PR link on this item; nothing was merged.`.slice(0, 500) }).catch(() => {});
+      logChanged(`merge:${it.id}`, refusal, "merge refused", it.project_id, it.id, it.pr_url, refusal);
+      continue;
+    }
     try {
       if (!repo) throw new Error("no git repository with a remote for this project on this Mac");
       execFileSync("gh", ["pr", "merge", it.pr_url, "--squash", "--delete-branch"], { cwd: repo.top, encoding: "utf8", timeout: 120_000 });

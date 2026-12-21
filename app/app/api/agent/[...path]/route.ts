@@ -13,6 +13,7 @@ import { reviewProposals, settingSuggestions } from "@/lib/docsHub";
 import { cleanIds } from "@/lib/inbox";
 import { isAdviceStatus } from "@/lib/ledger";
 import { BODY_LIMIT, clientIp, readCapped } from "@/lib/request";
+import { agentMayReadKv, agentMayWriteKv, AGENT_KV_WRITABLE, parsePrUrl } from "@/lib/agentGuards";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 const J = (v: unknown, status = 200) => NextResponse.json(v, { status });
@@ -61,6 +62,10 @@ async function handle(req: NextRequest, ctx: Ctx) {
         return bad(b.build_status === "merge_requested" ? "merge_requested only from the owner's Approve & merge on the site" : "bad build_status", b.build_status === "merge_requested" ? 403 : 400);
       if (b.due && !isDate(b.due)) return bad("due must be YYYY-MM-DD");
       if (b.keep_open !== undefined && typeof b.keep_open !== "boolean") return bad("keep_open must be true or false");
+      // The worker merges this URL on the owner's Approve & merge: only a GitHub PR URL (null or "" clears it); the worker
+      // also checks the repo against the project's git remote before merging.
+      if (b.pr_url !== undefined && b.pr_url !== null && b.pr_url !== "" && !parsePrUrl(b.pr_url)) return bad("pr_url must be https://github.com/<owner>/<repo>/pull/<n>");
+      if (b.pr_url === "") b.pr_url = null;
       const { project_id, id, ...patch } = b;
       const it = await D.updateItem(project_id, id, patch, "agent");
       if (!it) return bad("No such item", 404);
@@ -310,9 +315,15 @@ async function handle(req: NextRequest, ctx: Ctx) {
 
     case "GET kv": {
       const k = sp.get("key"); if (!k) return bad("key required");
+      if (!agentMayReadKv(k)) return bad("That key is not readable with the agent token", 403);
       const v = await D.kvGet(k); return v ? J({ key: k, ...v }) : bad("No such key", 404);
     }
-    case "PUT kv": if (!b.key) return bad("key required"); await D.kvSet(b.key, b.value ?? null); return J({ ok: true });
+    case "PUT kv": {
+      if (!b.key) return bad("key required");
+      // Allow-list: session and sign-in state (session.epoch) change only through the signed-in site.
+      if (!agentMayWriteKv(b.key)) return bad(`The agent token may write only these kv keys: ${AGENT_KV_WRITABLE.join(", ")}`, 403);
+      await D.kvSet(b.key, b.value ?? null); return J({ ok: true });
+    }
     case "GET plan": {
       const w = sp.get("week"); if (!isDate(w)) return bad("week (YYYY-MM-DD, a Monday) required");
       const pl = await getPlan(w); return pl ? J(pl) : bad("No plan for that week", 404);
