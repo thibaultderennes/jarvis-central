@@ -23,7 +23,7 @@
 </header>
 <main id="main" class="wrap doc">
   <h1>Privacy</h1>
-  <p class="meta">Last updated 18 December 2026.</p>
+  <p class="meta">Last updated 21 December 2026.</p>
 
   <h2>This website</h2>
   <p>This page and the home page are static files. They set no cookies, run no scripts and load nothing from other sites: no analytics, no pixels, no ads.</p>
@@ -35,7 +35,8 @@
     <li><b>Your database and website</b> (Neon and Vercel, on your accounts): checklists, todos, plans, reviews, summaries and short quotes of your own messages from Claude Code sessions, and page views and clicks on your dashboard, for the Monday review (off with <code>usage.track_clicks: false</code>). Sign-ins and the action log keep the IP address they came from.</li>
     <li><b>Anthropic, through your own Claude plan</b>: the worker and the Monday reviews send prompts to Claude, including excerpts of your session transcripts for the coaching review. Anthropic’s terms for your plan apply.</li>
     <li><b>GitHub</b>: build runs push branches and open pull requests on your repositories; skill packs are downloaded from public repositories.</li>
-    <li><b>Google or Apple calendars</b>, if you connect them, and any metrics sources you configure.</li>
+    <li><b>Google</b>, if you connect it, through an Apps Script on your own Google account: it puts the week plan in Google Calendar and, with report emails on, fetches each new report’s full text from your own site and sends it from your Gmail to your own address. Gmail keeps a copy in Sent and in your inbox. No other email service is involved, and the script’s token can only read reports not emailed yet and mark them sent.</li>
+    <li><b>Apple Calendar</b>, if you subscribe to the plan, and any metrics sources you configure.</li>
   </ul>
   <p>Your project folders and full Claude Code transcripts stay on your Mac. The full list, and how to turn each part off, is in the <a href="https://github.com/thibaultderennes/jarvis-central/blob/main/docs/security.md">security and privacy notes</a>.</p>
 
