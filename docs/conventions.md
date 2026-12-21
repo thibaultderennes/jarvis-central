@@ -63,4 +63,4 @@ Magenta is reserved for personal (life) todos. Override with `projects.overrides
 | Secrets for the Mac side | `~/.config/jarvis/env` (chmod 600): `JARVIS_URL`, `JARVIS_AGENT_TOKEN` | no |
 | Secrets for the website | Vercel environment variables (sensitive) | no |
 | Your data (checklists, todos, messages, reviews, plans) | the Postgres database | no |
-| Filled-in Apps Script | `google/Code.gs` | no (gitignored) |
+| Filled-in Apps Scripts | `google/Code.gs` (calendar), `google/Mail.gs` (report emails) | no (gitignored) |

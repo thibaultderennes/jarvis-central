@@ -10,6 +10,8 @@
 //   node scripts/setup.mjs apple-calendar   paste your iCloud public calendar link(s)          ← run in your own terminal
 //   node scripts/setup.mjs apps-script      token + filled-in Apps Script (writes the plan into Google Calendar)
 //   node scripts/setup.mjs apple-feed       copies the private subscription link for Apple Calendar
+//   node scripts/setup.mjs mail             token + filled-in Apps Script that emails you each new report
+//   node scripts/setup.mjs mail-types       only re-sends mail.reports / mail.types (which reports are emailed)
 //   node scripts/setup.mjs usage            only re-sends usage.track_clicks (page-view/click tracking on or off)
 //   node scripts/setup.mjs status           which env vars are set on Vercel (names only)
 //
@@ -66,6 +68,16 @@ function hash(pw) {
 }
 /** usage.track_clicks (default on) → JARVIS_TRACK_CLICKS, read by the site's usage tracker and /api/usage. */
 const trackClicks = () => setEnv("JARVIS_TRACK_CLICKS", config?.usage?.track_clicks === false ? "off" : "on", ["production", "development"]);
+/**
+ * mail.reports (default on) and mail.types (default: every report kind but plans, setup and strategy docs) →
+ * JARVIS_MAIL_TYPES, read by GET /api/mail/reports: "off", or a comma list of kinds (app/lib/reportMail.ts MAIL_KINDS).
+ */
+const mailTypes = () => {
+  const m = config?.mail || {};
+  const v = m.reports === false ? "off" : Array.isArray(m.types) ? m.types.map(String).join(",") || "off" : "";
+  if (v) setEnv("JARVIS_MAIL_TYPES", v, ["production", "development"]);
+  else console.log("· JARVIS_MAIL_TYPES left as it is (no mail.types in jarvis.config.json: the site mails the default kinds)");
+};
 const copy = (text) => spawnSync("pbcopy", { input: text }).status === 0;
 
 if (cmd === "secrets") {
@@ -141,6 +153,24 @@ if (cmd === "secrets") {
   writeFileSync(out, tpl.replace("__JARVIS_URL__", url).replace("__JARVIS_CAL_TOKEN__", tok).replace("__JARVIS_TZ__", tz), { mode: 0o600 });
   console.log(`✓ Apps Script written to google/Code.gs (gitignored)${copy(readFileSync(out, "utf8")) ? " and copied to your clipboard" : ""}.`);
   console.log("  Redeploy so the site accepts the new token. Re-running this rotates the token: paste the script again.");
+} else if (cmd === "mail") {
+  const url = siteUrl();
+  const tok = randomBytes(32).toString("hex");
+  setEnv("JARVIS_MAIL_TOKEN", tok);
+  mailTypes();
+  // Optional override of who gets the emails; empty = the Google account that runs the script (the owner).
+  const to = typeof config?.mail?.to === "string" ? config.mail.to.trim() : "";
+  need(!to || /^[^\s@"]+@[^\s@"]+$/.test(to), `"mail.to" in jarvis.config.json must be one email address (or empty).`);
+  const tpl = readFileSync(new URL("google/Mail.template.gs", ROOT), "utf8");
+  const out = new URL("google/Mail.gs", ROOT);
+  writeFileSync(out, tpl.replace("__JARVIS_URL__", url).replace("__JARVIS_MAIL_TOKEN__", tok).replace("__JARVIS_MAIL_TO__", to), { mode: 0o600 });
+  console.log(`✓ Apps Script written to google/Mail.gs (gitignored)${copy(readFileSync(out, "utf8")) ? " and copied to your clipboard" : ""}.`);
+  console.log("  Redeploy so the site accepts the new token, then in your Apps Script project add a file named Mail,");
+  console.log("  paste it, Run → installReports, and allow Gmail. Re-running this rotates the token: paste the script again.");
+} else if (cmd === "mail-types") {
+  need(config, "Create jarvis.config.json first (copy jarvis.config.example.json and fill it in).");
+  mailTypes();
+  console.log("  Redeploy (`vercel deploy --prod`) so the site picks it up. Nothing else is rotated.");
 } else if (cmd === "apple-feed") {
   const url = siteUrl();
   // The feed key is the calendar token already on Vercel; read it back from the local Apps Script copy.
@@ -158,10 +188,11 @@ if (cmd === "secrets") {
     ["JARVIS_TZ", "secrets", true], ["JARVIS_OWNER", "secrets (optional)", false], ["JARVIS_REVIEW_WHEN", "secrets", false], ["JARVIS_PLAN_WHEN", "secrets", false], ["JARVIS_FOCUS_MINUTES", "secrets", false], ["JARVIS_TRACK_CLICKS", "usage (optional, default on)", false],
     ["JARVIS_PASSWORD_HASH", "login", true], ["JARVIS_TOTP_SECRET", "login", true],
     ["GOOGLE_ICS_URLS", "google-calendar (optional)", false], ["APPLE_ICS_URLS", "apple-calendar (optional)", false], ["JARVIS_CAL_TOKEN", "apps-script (optional)", false],
+    ["JARVIS_MAIL_TOKEN", "mail (optional: report emails)", false], ["JARVIS_MAIL_TYPES", "mail-types (optional, default kinds)", false],
   ];
   for (const [name, step, required] of want) console.log(`${have.has(name) ? "✓" : required ? "✗" : "·"} ${name.padEnd(22)} ${have.has(name) ? "" : `missing → setup step: ${step}`}`);
   const env = join(homedir(), ".config", "jarvis", "env");
   console.log(`${existsSync(env) ? "✓" : "✗"} ${"~/.config/jarvis/env".padEnd(22)} ${existsSync(env) ? "" : "missing → setup step: secrets"}`);
 } else {
-  console.log("Usage: node scripts/setup.mjs secrets | usage | login | google-calendar | apple-calendar | apps-script | apple-feed | status");
+  console.log("Usage: node scripts/setup.mjs secrets | usage | login | google-calendar | apple-calendar | apps-script | apple-feed | mail | mail-types | status");
 }

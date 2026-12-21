@@ -1,0 +1,26 @@
+{
+  "project": { "id": "example-shop", "name": "Example Shop", "color": "p2" },
+  "review": {
+    "id": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+    "type": "project",
+    "project_id": "example-shop",
+    "week_start": "2026-12-14",
+    "title": "Example Shop · week of December 14",
+    "verdict": "at-risk",
+    "headline": "Checkout shipped, but the launch date now depends on two unanswered vendor emails",
+    "created_at": "2026-12-21T10:12:00.000Z",
+    "meta": {
+      "done": 7, "slipped": 2, "overdue": 3, "commits": 41, "prs": 6, "prs_merged": 5, "sessions": 12, "active_minutes": 545,
+      "cost_usd": 0.87, "duration_s": 214, "runner": "local",
+      "metrics": { "visitors": 1840, "signups": 63, "conversion_pct": 3.42 },
+      "follow_through": { "done": 1, "started": 1, "ignored": 1 },
+      "words": { "before": 1210, "after": 860 },
+      "proposals": [{ "title": "Email both packaging vendors with a Friday deadline", "section": "decide", "owner": "founder", "estimate_minutes": 20 }],
+      "tabs": [
+        { "key": "ceo", "label": "CEO", "body_md": "## Where the money is\nRevenue is still zero; the **pre-order list** is the only demand signal (63 sign-ups).\n\n- Price test: keep it, but run it on the pre-order page, not in ads.\n- The supplier risk is the business risk this month." },
+        { "key": "po", "label": "Product owner", "body_md": "## Scope\n| Item | Status | Note |\n|---|---|---|\n| `checkout-v2` | done | merged in #112 |\n| `ship-rates` | open | blocked by the vendor answer |\n\nCut `gift-wrap` from the launch: nobody asked for it." }
+      ]
+    },
+    "body_md": "Previous Top 3: 1 done, 1 started, 1 ignored.\n\n## Summary\nThe week moved the code fast (5 of 6 PRs merged, checkout v2 live on staging) while the **business blockers stayed still**. Two items slipped because they wait on vendor replies, not on work.\n\n## Top 3 for this week\n1. Email both packaging vendors with a Friday deadline (`vendor-followup`, 20 min).\n2. new item: Move the launch date in PRD.md if no vendor answers by Friday\n3. Finish `ship-rates` once a vendor answers; until then, nothing else on checkout.\n\n## What happened\n- **Shipped:** checkout v2 ([PR #112](https://github.com/example/shop/pull/112)), the order email template, the refund page.\n- **Slipped:** `ship-rates` and `packaging-order`, both waiting on vendors since December 9.\n  - The second vendor never confirmed the minimum order.\n- 3 items are overdue; the oldest is 9 days late.\n\n## Risks\n> The launch date is in 3 weeks and the packaging lead time is 2.\n\nSee the [checklist](/p/example-shop) for the full list. Data: <script>alert(1)</script> & \"quotes\" stay text.\n\n<details><summary>Passed checks (4)</summary>\n\n- tests green\n</details>"
+  }
+}

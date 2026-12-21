@@ -104,5 +104,11 @@
     "read_apple": false,
     "write_google": true,
     "write_apple_feed": false
+  },
+
+  "mail": {
+    "reports": true,
+    "types": ["project", "recap", "coaching", "jarvis", "security", "screening", "analysis", "routine-trial"],
+    "to": ""
   }
 }

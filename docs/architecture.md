@@ -426,6 +426,24 @@ title contain every word (case- and accent-insensitive, archived projects left o
   rewrites a week only when `is_sunday` (true on Sundays, or after `plan.mjs --force`).
 - `GET /api/cal/jarvis.ics?key=` (calendar token in the URL): iCalendar feed of planned weeks for Apple Calendar.
 
+## Report emails
+The owner's Apps Script (`google/Mail.template.gs`, filled in by `cd app && node scripts/setup.mjs mail`) checks every
+15 minutes and emails each new report from the owner's Google account to the owner. The site renders the email
+(`app/lib/reportMail.ts`: subject, HTML with tables and inline styles, plain text); the script only sends it with
+`MailApp` and then reports it sent. Header `Authorization: Bearer $JARVIS_MAIL_TOKEN` (its own token; unset = 401 on
+everything). A wrong token is logged on the host with the caller's address.
+
+| Method | Path | Body / query | Returns |
+|---|---|---|---|
+| GET | `/api/mail/reports` | `?since=ISO` (required: when the script's `installReports` ran; the site never looks back more than 14 days) | `{reports: [{id, subject, html, text, url}], more}`: up to 10 reports with `mailed_at` null, oldest first, of the kinds in `JARVIS_MAIL_TYPES` (unset = the defaults, `off` = none; kinds in `MAIL_KINDS`: `project`, `recap`, `coaching`, `jarvis`, `security`, `screening`, `analysis`, `routine-trial` on by default, `plan`, `setup`, `strategy` off). A mirrored file (`meta.file`) dated more than 7 days back isn't mailed (a first audits sync is backlog) |
+| POST | `/api/mail/sent` | `{ids: [uuid…]}` (≤ 200, body ≤ 16 KB) after `MailApp` succeeded | `{marked}` the ids whose `mailed_at` was set (logs activity `mail_sent`) |
+
+- `reviews.mailed_at timestamptz null`: when it was emailed. An upsert that changes `body_md` clears it (like
+  `acked_at`), so a re-run report is emailed again in its new version.
+- The script keeps `jarvis.mail.since` (set by `installReports`) and `jarvis.mail.unconfirmed` (sent, but the POST
+  failed: confirmed first on the next run and never sent twice) in its script properties, and stops for the day when
+  `MailApp.getRemainingDailyQuota()` is 0.
+
 ## Site pages
 - `/` Home (0.7.3): one page, three tabs, `?tab=overview|timeline|stats` (`/timeline` and `/stats` redirect there,
   keeping `?w=`, `?bucket=`, `?proj=`). The **Now rail** above every tab: the next thing (the oldest Needs you row,
@@ -456,4 +474,5 @@ title contain every word (case- and accent-insensitive, archived projects left o
 - Env vars the site reads beyond the secrets: `JARVIS_TZ`, `JARVIS_OWNER`, `JARVIS_REVIEW_WHEN`, `JARVIS_PLAN_WHEN`,
   `JARVIS_FOCUS_MINUTES` (a day of focus for the Today/Week load bars; written from `planner.max_focus_minutes_per_day`
   by `cd app && node scripts/setup.mjs secrets`), `JARVIS_TRACK_CLICKS` (`on`/`off`, from `usage.track_clicks`; missing = on;
-  `setup.mjs secrets` or `setup.mjs usage`).
+  `setup.mjs secrets` or `setup.mjs usage`), `JARVIS_MAIL_TOKEN` and `JARVIS_MAIL_TYPES` (report emails, `setup.mjs mail`
+  / `setup.mjs mail-types`).

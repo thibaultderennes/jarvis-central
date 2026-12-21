@@ -47,6 +47,22 @@ if (URL_) {
     x.status === 401 ? pass("the calendar token can't read the agent API") : fail(`the calendar token opened /api/agent/projects (${x.status})`, "JARVIS_CAL_TOKEN and JARVIS_AGENT_TOKEN must be different values");
   } else warn("no google/Code.gs: skipped the calendar-token scope check", "run it again after `cd app && node scripts/setup.mjs apps-script`");
 
+  const m1 = await get("/api/mail/reports?since=2000-01-01T00:00:00Z");
+  m1.status === 401 ? pass("report-mail API refuses requests without a token") : fail(`report-mail API without a token returned ${m1.status}`, "app/app/api/mail/[...path]/route.ts must check JARVIS_MAIL_TOKEN");
+  // the mail token (in google/Mail.gs, if generated) must open neither the agent API nor the calendar API
+  let mailTok = null;
+  try { mailTok = fs.readFileSync(path.join(JARVIS_ROOT, "google", "Mail.gs"), "utf8").match(/const MAIL_TOKEN = "([a-f0-9]{32,})"/)?.[1] || null; } catch {}
+  if (mailTok) {
+    const x = await get("/api/agent/projects", { Authorization: `Bearer ${mailTok}` });
+    const y = await get("/api/cal/plan", { Authorization: `Bearer ${mailTok}` });
+    x.status === 401 && y.status === 401 ? pass("the mail token can't read the agent or calendar API")
+      : fail(`the mail token opened the agent (${x.status}) or calendar (${y.status}) API`, "JARVIS_MAIL_TOKEN must differ from JARVIS_AGENT_TOKEN and JARVIS_CAL_TOKEN: `cd app && node scripts/setup.mjs mail`");
+  }
+  if (calTok) {
+    const z = await get("/api/mail/reports?since=2000-01-01T00:00:00Z", { Authorization: `Bearer ${calTok}` });
+    z.status === 401 ? pass("the calendar token can't read report emails") : fail(`the calendar token opened /api/mail/reports (${z.status})`, "JARVIS_CAL_TOKEN and JARVIS_MAIL_TOKEN must be different values");
+  }
+
   // usage tracking endpoint: writes only with the owner's session (an empty batch, so nothing is stored either way)
   const u = await fetch(URL_ + "/api/usage", { method: "POST", body: '{"events":[]}', redirect: "manual", signal: AbortSignal.timeout(15_000) }).catch((e) => ({ status: 0, error: e.message }));
   [401, 302, 303, 307, 308].includes(u.status) ? pass("usage tracking endpoint refuses logged-out writes") : fail(`POST /api/usage while logged out returned ${u.status}`, "app/app/api/usage/route.ts must check the session cookie");
@@ -80,7 +96,7 @@ if (fs.existsSync(ENV_FILE)) {
 const isRepo = git("rev-parse", "--is-inside-work-tree") === "true";
 if (!isRepo) warn("this folder isn't a git repository: skipped the ignore/tracking checks");
 else {
-  for (const f of ["jarvis.config.json", "google/Code.gs", "app/.env.local", ".env"]) {
+  for (const f of ["jarvis.config.json", "google/Code.gs", "google/Mail.gs", "app/.env.local", ".env"]) {
     const ignored = (() => { try { execFileSync("git", ["-C", JARVIS_ROOT, "check-ignore", "-q", f]); return true; } catch { return false; } })();
     const tracked = !!git("ls-files", "--", f);
     if (tracked) fail(`${f} is committed to git`, `git rm --cached ${f} and rotate anything secret in it`);

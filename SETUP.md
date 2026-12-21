@@ -83,6 +83,14 @@ Every command here runs **from `app/`** (it sets Vercel env vars for the linked 
   (that creates the feed's token), even if they don't write to Google.
 Redeploy after changing any env var.
 
+## Phase 6b — Report emails (optional)
+Ask if they want each new report (project reviews, the recap, audits, screenings…) emailed to them as it comes in.
+If yes, from `app/`: `node scripts/setup.mjs mail` sets `JARVIS_MAIL_TOKEN` (and `JARVIS_MAIL_TYPES` when
+`mail.types` is in the config) on Vercel and copies a filled-in script (`google/Mail.gs`, gitignored). Redeploy. The
+owner opens their Apps Script project (the calendar one, or a new one at script.google.com), adds a file named
+**Mail** (+ → Script), pastes, runs `installReports` and allows Gmail. Emails go from their Google account to the
+same address (or to `mail.to`); only reports that arrive after `installReports` are sent. `stopReports` turns them off.
+
 ## Phase 7 — Claude integration
 `node agent/install-skill.mjs` installs the `jarvis` skill and prints a short block for `~/.claude/CLAUDE.md`.
 Ask before running it again with `--write` (it only edits between `<!-- jarvis:start -->` markers).

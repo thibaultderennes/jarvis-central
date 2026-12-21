@@ -1,0 +1,19 @@
+{
+  "project": { "id": "example-api", "name": "Example API", "color": "p3" },
+  "review": {
+    "id": "a0b1c2d3-e4f5-4a6b-8c7d-9e0f1a2b3c4d",
+    "type": "security",
+    "project_id": "example-api",
+    "week_start": null,
+    "title": "Security audit · 2026-12-19",
+    "verdict": "at-risk",
+    "headline": "0 critical, 2 high, 3 medium, 1 low · Fix first: H2.1 rate limit on password reset",
+    "created_at": "2026-12-19T08:00:00.000Z",
+    "meta": {
+      "kind": "security-audit", "file": "docs/audits/2026-12-19-audit.md", "date": "2026-12-19",
+      "sha": "example-sha256",
+      "counts": { "critical": 0, "high": 2, "medium": 3, "low": 1 }
+    },
+    "body_md": "# Security audit · 2026-12-19\n\n0 critical, 2 high, 3 medium, 1 low.\n\n## Regressions since 2026-12-16\nNone.\n\n## HIGH\n### H2.1 No rate limit on password reset\n`POST /auth/reset` accepts unlimited requests per address.\n\n**Fix:** count attempts per IP and per account; answer `429` after 5 in 15 minutes.\n\n### H4.3 Session cookie without `Secure`\nSet `Secure; HttpOnly; SameSite=Lax` on `sid`.\n\n## MEDIUM\n- M1.2 Error pages print stack traces in production.\n- M3.1 `npm audit`: 2 moderate advisories (see table).\n- M5.4 CORS allows `*` on `/api/public`.\n\n| Package | Version | Advisory | Fixed in |\n|---|---|---|---|\n| example-parser | 2.1.0 | GHSA-xxxx-yyyy-zzzz | 2.1.3 |\n| tiny-glob | 0.2.8 | GHSA-aaaa-bbbb-cccc | 0.2.9 |\n\n## LOW\n- L2.2 `robots.txt` lists `/admin`.\n\n## Fix order\n1. H2.1\n2. H4.3\n3. M5.4\n\n---\nChecked against `docs/audits/PROMPTS.md` (2026-12 edition)."
+  }
+}

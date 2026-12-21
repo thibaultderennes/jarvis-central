@@ -1,0 +1,35 @@
+All projects · Week recap · Week of December 14, 2026
+Recap · week of December 14
+
+A strong build week on two projects; the third stood still and one review failed
+
+Reviews that failed 1 · Run cost $0.31
+
+TOP 3 FOR THIS WEEK
+1. Example Shop: get the vendor answers by Friday.
+2. Example API: ship the H2.1 rate limit.
+3. Re-run the Example Blog review (it failed on Monday).
+
+THE REPORT
+
+## The week in one line
+You finished 61% of the checklist items due this week (11 of 18), up from 48%.
+
+## By project
+| Project | Verdict | Done | Note |
+|---|---|---|---|
+| Example Shop | at risk | 7 | vendors block the launch |
+| Example API | on track | 4 | audit fixes underway |
+| Example Blog | — | 0 | review failed |
+
+## Personal
+- 9 of 12 personal todos done.
+- Focus time: 21h planned, 17h used.
+
+## Reviews that failed
+- Example Blog: the run timed out after 25 minutes
+
+Open on the site: https://jarvis.example.test/reviews?id=c4d5e6f7-0a1b-4c2d-9e3f-4a5b6c7d8e9f
+Discuss or adjust with Claude: https://jarvis.example.test/reviews?id=c4d5e6f7-0a1b-4c2d-9e3f-4a5b6c7d8e9f#thread-c4d5e6f7-0a1b-4c2d-9e3f-4a5b6c7d8e9f
+
+To stop these emails, run stopReports in your Apps Script project.
