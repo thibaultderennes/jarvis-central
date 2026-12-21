@@ -27,5 +27,8 @@
     "@types/react-dom": "^19",
     "qrcode": "^1.5.4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "semver": "^7.8.6"
   }
 }
