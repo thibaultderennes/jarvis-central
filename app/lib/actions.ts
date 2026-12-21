@@ -17,6 +17,7 @@ import { messageReviewId } from "./docsHub";
 import { DIGEST_KEY, gotIt, type DigestSeen } from "./fromClaude";
 import { laterDate, parseKeys, TRIAGE, type Triage } from "./overdue";
 import { isAdviceStatus } from "./ledger";
+import { parsePrUrl } from "./agentGuards";
 
 const done = () => revalidatePath("/", "layout");
 const ID_OK = (s: unknown) => typeof s === "string" && /^[a-z0-9][a-z0-9-]{0,60}$/.test(s);
@@ -214,7 +215,7 @@ export async function sendNote(project_id: string, id: string, note: string): Pr
 export async function approveBuild(project_id: string, id: string) {
   await requireSession();
   const [it] = await sql()`select build_status, pr_url from items where project_id = ${project_id} and id = ${id}`;
-  if (!it || it.build_status !== "pr_open" || !it.pr_url) return;
+  if (!it || it.build_status !== "pr_open" || !parsePrUrl(it.pr_url)) return;
   await D.updateItem(project_id, id, { build_status: "merge_requested" });
   await D.logActivity("build_approve", `/p/${project_id}`, { id });
   done();

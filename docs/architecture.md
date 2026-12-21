@@ -336,7 +336,7 @@ All under `/api/agent/*`, header `Authorization: Bearer $JARVIS_AGENT_TOKEN`. JS
 | GET | `/api/agent/items` | `?project=ID` (optional; all when absent) `&open=1` (todo/doing only) `&refine=pending` `&build=queue|working|pr_open|merge_requested|sent_back|…` | `[{item}]` |
 | POST | `/api/agent/items` | `{project_id, section, title, id?, detail?, due?, owner?, critical?, allow_duplicate?}` | `{item}` (id = slug of title if absent); 409 `{error, duplicate}` on an exact duplicate title |
 | GET | `/api/agent/duplicates` | `?project=ID` (optional) | `[[{item}, …]]` groups of exact duplicates, oldest first |
-| PATCH | `/api/agent/items` | `{project_id, id, ...fields}` (status may be `cancelled`; `build_status`, `pr_url`, `build_note`, `cancel_reason`, `duplicate_of`, `blocked_by`; fields outside `ITEM_FIELDS` in `app/lib/sqlbuild.ts` are ignored); linked todos follow `status` as on the site (`done`/`cancelled` tick them, `todo` unticks them, `doing` leaves them) | `{item}` (logs item_events with actor 'agent') |
+| PATCH | `/api/agent/items` | `{project_id, id, ...fields}` (status may be `cancelled`; `build_status`, `pr_url`, `build_note`, `cancel_reason`, `duplicate_of`, `blocked_by`; fields outside `ITEM_FIELDS` in `app/lib/sqlbuild.ts` are ignored; `pr_url` must be `https://github.com/<owner>/<repo>/pull/<n>` or null/"" to clear, else 400); linked todos follow `status` as on the site (`done`/`cancelled` tick them, `todo` unticks them, `doing` leaves them) | `{item}` (logs item_events with actor 'agent') |
 | DELETE | `/api/agent/items` | `?project=ID&id=ITEM` | `{ok}` |
 | GET | `/api/agent/sprints` | `?project=ID&from=DATE&to=DATE` (overlapping the range) | `[{sprint}]` (`{id, project_id, name, start, end, created_at}`) |
 | POST | `/api/agent/sprints` | `{project_id, name, start, end, items?: [ids]}` | `{sprint, items /* how many joined */}` 201 |
@@ -421,7 +421,7 @@ title contain every word (case- and accent-insensitive, archived projects left o
   neither can set an item in progress, because in progress on an item Claude owns or shares queues a build.
   `daysWork`, and the projects and items reads under it (`app/lib/once.ts`), are deduped per request with React `cache`, so
   the layout's sidebar and the page share them.
-- `GET /api/agent/plan?week=` / `POST /api/agent/plan {week_start, blocks, unscheduled, notes_md, force?}`; `GET/PUT /api/agent/kv`.
+- `GET /api/agent/plan?week=` / `POST /api/agent/plan {week_start, blocks, unscheduled, notes_md, force?}`; `GET/PUT /api/agent/kv` (`PUT` only for `projects.rescan`, `projects.setup`, `rollover.today`, else 403; `GET` refuses `session.*` and `auth.*` with 403).
 - `GET /api/cal/plan` (calendar token): the plan for the current week, or next week on Sundays; the Apps Script
   rewrites a week only when `is_sunday` (true on Sundays, or after `plan.mjs --force`).
 - `GET /api/cal/jarvis.ics?key=` (calendar token in the URL): iCalendar feed of planned weeks for Apple Calendar.
