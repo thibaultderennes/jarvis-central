@@ -82,7 +82,7 @@ cloud-only and team-shaped.
 3. A one-page site with three calls to action:
    - install from GitHub;
    - a waitlist (the sign-up for the hosted version);
-   - a short demo video recorded on a demo instance with no private data.
+   - a short demo video recorded on a demo instance with no private data (deferred on 18 Dec 2026: not needed for 1.0 in April; the landing page ships without it).
 4. The planner sizes the week from what actually got done, with planning hours that match the owner's real working hours. This is the precondition for the success metric.
 5. The Anthropic and Stripe read-only connectors, each covered by a test, with the keys kept on the Mac only.
 
@@ -102,7 +102,7 @@ Jarvis reads this table: each row becomes a deadline on the dashboard.
   - acts on the Monday review (opens it and closes or creates at least one item it names), and
   - finishes at least 50% of the checklist items due that week (theirs or shared with Claude; the Monday recap reports the share).
 
-  Target: 4 weeks in a row by 2026-11-27. The first measured week finished far below 50%, so the planner fix in Scope item 4 comes first.
+  Target: 4 weeks in a row by 2027-01-31 (first set for 2026-11-27, not met). The first measured week finished far below 50%, so the planner fix in Scope item 4 comes first.
 - **1.0 gate:** at least one install by someone other than the owner completes setup in 45 minutes or less, by 2027-04-30.
 - **Watched, not targeted:** the share of checklist items Claude builds and the owner merges; waitlist sign-ups once the landing page is live.
 
