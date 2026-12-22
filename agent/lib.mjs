@@ -42,6 +42,8 @@ function defaults() {
   ex.usage = { track_clicks: true, retention_days: 90, ...(ex.usage || {}) };
   // Project setup session (setup.mjs): runs on its own when a project is created or loaded, and when one is updated with a gap.
   ex.project_setup = { auto_on_load: true, auto_on_update: true, cooldown_days: 7, check_minutes: 60, model: null, ...(ex.project_setup || {}) };
+  // Daily cap on headless Claude runs (agent/runcap.mjs): a loop can't use up the plan or an API budget. 0 = no cap.
+  ex.worker = { max_runs_per_day: 40, ...(ex.worker || {}) };
   // Report emails (google/Mail.template.gs): `cd app && node scripts/setup.mjs mail` (or `mail-types`) sends these to the site.
   ex.mail = { reports: true, types: ["project", "recap", "coaching", "jarvis", "security", "screening", "analysis", "routine-trial"], to: "", ...(ex.mail || {}) };
   // FYI inbox replies opened this many days ago are marked treated by the worker (agent/inbox.mjs); 0 = off.
@@ -70,8 +72,8 @@ export const WORKER_INTERVAL = Math.max(30, Number(CONFIG.worker?.interval_secon
 export const TZ = process.env.JARVIS_TZ || CONFIG.timezone || "UTC";
 export const PROJECTS_ROOT = CONFIG.projects_root;
 export const OWNER = CONFIG.owner_name || "the owner";
-/** Activity kinds written by machines (calendar feed polls and syncs, report emails), never by the owner: kept out of usage counts. */
-export const MACHINE_KINDS = new Set(["calendar_feed", "calendar_sync", "mail_sent"]);
+/** Activity kinds written by machines (calendar feed polls and syncs, report emails, a project folder set with the agent token), never by the owner: kept out of usage counts. */
+export const MACHINE_KINDS = new Set(["calendar_feed", "calendar_sync", "mail_sent", "project_dir"]);
 export const ENV_FILE = path.join(HOME, ".config", "jarvis", "env");
 export const LOG_DIR = process.platform === "darwin" ? path.join(HOME, "Library", "Logs", "jarvis") : path.join(HOME, ".local", "state", "jarvis", "logs");
 const CACHE_DIR = path.join(HOME, ".cache", "jarvis");

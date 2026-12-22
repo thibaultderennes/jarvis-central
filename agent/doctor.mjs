@@ -7,6 +7,7 @@ import path from "node:path";
 import { scanProjects } from "./projects.mjs";
 import { parseMilestones } from "./structure.mjs";
 import { currentGaps, gapLine, gapOptions, currentFrozen, frozenLine, frozenOptions, FROZEN_FIX } from "./metrics.mjs";
+import { runCapStatus } from "./runcap.mjs";
 import { CONFIG, CONFIG_EXISTS, CONFIG_ERROR, CONFIG_FILE, PROJECTS_ROOT, ENV_FILE, JARVIS_ROOT, TZ, loadConfig, api } from "./lib.mjs";
 
 let fails = 0, warns = 0;
@@ -51,6 +52,13 @@ else {
   ok("jarvis.config.json found");
   try { Intl.DateTimeFormat(undefined, { timeZone: TZ }); ok(`timezone ${TZ}`); } catch { bad(`timezone "${TZ}" isn't valid`, "use an IANA name like Europe/Paris or America/New_York"); }
   if (!CONFIG.owner_name) warn("owner_name is empty", "set it in jarvis.config.json: prompts and reports use it");
+}
+// headless Claude runs today against the daily cap (agent/runcap.mjs)
+{
+  const rc = runCapStatus();
+  if (!rc.cap) warn(`headless Claude runs today: ${rc.count} (no daily cap: worker.max_runs_per_day is 0)`, "set worker.max_runs_per_day in jarvis.config.json so a loop can't use up your plan");
+  else if (rc.reached) warn(`headless Claude runs today: ${rc.count} of ${rc.cap}, the cap is reached: new runs wait until tomorrow (${TZ})`, "raise worker.max_runs_per_day in jarvis.config.json if today needs more");
+  else ok(`headless Claude runs today: ${rc.count} of ${rc.cap} (worker.max_runs_per_day)`);
 }
 if (fs.existsSync(PROJECTS_ROOT)) {
   const ps = scanProjects(), missing = ps.filter((p) => !p.hasClaude || !p.hasPrd);

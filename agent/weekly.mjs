@@ -20,9 +20,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkClaude, tellLoginExpired, waitForSite, markWeeklyStarted } from "./preflight.mjs";
-import { api, qs, makeLog, acquireLock, todayTZ, addDays, mondayOf, tzDayStart, parseModelJSON, cacheDir, HOME, JARVIS_ROOT, TZ, CONFIG, OWNER, MACHINE_KINDS as MACHINE } from "./lib.mjs";
+import { api, qs, makeLog, acquireLock, todayTZ, addDays, mondayOf, tzDayStart, parseModelJSON, cacheDir, HOME, JARVIS_ROOT, TZ, CONFIG, OWNER, PROJECTS_ROOT, MACHINE_KINDS as MACHINE } from "./lib.mjs";
+import { dirRefusal } from "./projectdir.mjs";
 import { scan, statsForDir, statsByCwd } from "./transcripts.mjs";
 import { runClaude } from "./claude.mjs";
+import { runCapStatus, capReason } from "./runcap.mjs";
 import { reviewEvery, reviewWindow } from "./projectsettings.mjs";
 import { metricsGaps, gapLine, gapOptions, sourceList } from "./metrics.mjs";
 import { ROLES, ADVISOR_TOOLS, STANCE, personaFor, oneLiner, memoryDirs, advisorPrompt, synthesisPrompt } from "./advisors.mjs";
@@ -340,7 +342,8 @@ async function reviewProject(p, W, dir, turns, sessions, events) {
     log("idle", p.id);
     return { p, verdict: "idle", headline: post.headline, body_md: body, meta: b.meta };
   }
-  const cwd = p.dir && fs.existsSync(p.dir) ? p.dir : JARVIS_ROOT;
+  // Never a working directory outside projects_root (H 8.8): the advisors read from the Jarvis folder instead.
+  const cwd = p.dir && fs.existsSync(p.dir) && !dirRefusal(p.dir, PROJECTS_ROOT) ? p.dir : JARVIS_ROOT;
   const line = oneLiner(p.dir);
   const prev = (await get("/api/agent/reviews" + qs({ type: "project", project: p.id, limit: 2 }), [])).find((r) => r.week_start !== W.startDate && r.verdict !== "failed");
   const addDirs = [dir, ...memoryDirs(p.dir)];
@@ -419,6 +422,10 @@ async function main() {
   // Before anything costs money: the site must answer and Claude must be signed in. If not, stop plainly; for the
   // Monday run the worker starts it again within the hour (preflight.mjs catchUpWeekly).
   if (!DRY && !OFFLINE) {
+    // Past the daily run cap nothing would run: stop before the checks. The Monday run isn't marked started, so the
+    // worker starts it again on a pass tomorrow (preflight.mjs catchUpWeekly); a one-project run is pressed again.
+    const cap = runCapStatus();
+    if (cap.reached) { log("stopping:", capReason(cap.cap), full ? "(the worker starts it again tomorrow)" : ""); release(); return; }
     if (!(await waitForSite({ log }).catch((e) => (log("website refused the agent", e.message), false)))) {
       log("stopping: the website can't be reached", full ? "(the worker retries within the hour)" : ""); release(); process.exitCode = 1; return;
     }

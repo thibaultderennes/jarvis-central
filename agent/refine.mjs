@@ -7,20 +7,24 @@
 // The model proposes; a deterministic check makes sure the chosen day has room (items due that day + calendar).
 import fs from "node:fs";
 import path from "node:path";
-import { api, qs, CONFIG, todayTZ, addDays, parseModelJSON, JARVIS_ROOT } from "./lib.mjs";
+import { api, qs, CONFIG, todayTZ, addDays, parseModelJSON, JARVIS_ROOT, PROJECTS_ROOT } from "./lib.mjs";
+import { dirRefusal } from "./projectdir.mjs";
 import { runClaude } from "./claude.mjs";
+import { runCapStatus } from "./runcap.mjs";
 
 const DEFAULT_EST = 60; // minutes assumed for items without an estimate when measuring a day's load
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const wd = (d) => WD[new Date(d + "T12:00:00Z").getUTCDay()];
 
 export async function refinePending(projects, log) {
+  if (runCapStatus().reached) return; // past the daily run cap: items stay pending and are refined tomorrow
   let pending = await api("GET", "/api/agent/items" + qs({ refine: "pending" }));
   // A comment is an explicit request, so it's answered even when refining new items is turned off.
   if (CONFIG.worker?.refine_new_items === false) pending = pending.filter((i) => i.refine_request);
   for (const it of pending.slice(0, 2)) {
     try { await refineOne(it, projects, log); }
     catch (e) {
+      if (e.capped) return log("refine waits for tomorrow", it.project_id, it.id, e.message); // still pending, not an error
       log("refine failed", it.project_id, it.id, e.message);
       await api("PATCH", "/api/agent/items", { project_id: it.project_id, id: it.id, refine: "error", refine_note: `Couldn't refine: ${e.message.slice(0, 300)}` }).catch(() => {});
     }
@@ -68,7 +72,8 @@ async function refineOne(it, projects, log) {
   const deadline = (p.deadlines || []).filter((d) => d.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
   const days = Array.from({ length: 28 }, (_, i) => addDays(today, i)).map((d) => `${d} ${wd(d)}: ${load[d] || 0} min`).join("\n");
   const line = (i) => `- [${i.project_id}/${i.id}] ${i.title} | ${i.section} | due ${i.due || "—"} | ${i.estimate_minutes ? i.estimate_minutes + " min" : "no estimate"} | ${i.owner || "owner"}${i.critical ? " | critical" : ""}${i.status === "doing" ? " | in progress" : ""}`;
-  const dir = p.dir && fs.existsSync(p.dir) ? p.dir : JARVIS_ROOT;
+  // A folder outside projects_root is never a run's working directory (H 8.8): read from the Jarvis folder instead.
+  const dir = p.dir && fs.existsSync(p.dir) && !dirRefusal(p.dir, PROJECTS_ROOT) ? p.dir : JARVIS_ROOT;
 
   const comment = (it.refine_request || "").trim();
   const intro = comment

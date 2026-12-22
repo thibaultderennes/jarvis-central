@@ -6,6 +6,9 @@ export const FYI_KINDS = ["refine", "comment", "merged", "scheduled", "now"];
 /** Modes whose reply is a report saved on the project page. */
 export const REPORT_MODES = ["review", "plan", "screen"];
 const ACTIVE = ["new", "seen", "working"];
+/** Every status a message can be set to (`PATCH /api/agent/messages`): still with Claude, then answered or a decision. */
+export const MESSAGE_STATUSES = [...ACTIVE, "answered", "done", "needs_you", "error"];
+export const isMessageStatus = (v: unknown): boolean => typeof v === "string" && MESSAGE_STATUSES.includes(v);
 
 type Lite = { status: string; mode?: string | null; meta?: Record<string, unknown> | null };
 export type InboxKind = "decision" | "fyi" | "reply" | "working";

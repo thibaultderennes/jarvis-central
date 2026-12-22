@@ -38,8 +38,16 @@
      usage, calendars, a few metrics and audits timings) are written, with the same type as the value they replace;
      anything that points at a file, folder or command stays a hand edit, and so does every key in its `NEVER` list —
      the switches that would grant the tool a capability (`worker.allow_build`, `reviews.repo_scout`,
-     `project_setup.auto_on_load` / `auto_on_update`, `calendars.write_*`), in either direction. The worker checks
-     every pass.
+     `project_setup.auto_on_load` / `auto_on_update`, `calendars.write_*`), in either direction, and the daily run
+     cap `worker.max_runs_per_day`. The worker checks every pass.
+   - `runcap.mjs`: the daily cap on headless Claude runs (`worker.max_runs_per_day`, default 40, 0 = no cap). Every
+     `runClaude` (agent/claude.mjs) takes one run from the local day's count in `~/.cache/jarvis/runs-today.json`
+     first and is refused with `.capped` once the cap is reached (only the one-turn sign-in check in `preflight.mjs`
+     is not counted). Past the cap the worker starts nothing: messages stay `new`, a build item goes back to the queue,
+     pending items stay pending and the Monday run waits; all of it runs on the first pass of the next day. `doctor.mjs`
+     shows today's count against the cap.
+   - `projectdir.mjs`: `dirRefusal`/`insideRoot`: a project's folder is used (run in, built in, merged from, written
+     to) only when its real path is strictly inside `projects_root` (audit H 8.8).
    - `rescan.mjs`: runs a project-folder scan when "Refresh project folders" was pressed on the Admin page (kv
      `projects.rescan`); the worker checks every pass, `node agent/rescan.mjs` runs one check by hand. It updates
      registered projects but never registers a new folder: new folders come back as `proposed` payloads that the owner
@@ -332,9 +340,9 @@ All under `/api/agent/*`, header `Authorization: Bearer $JARVIS_AGENT_TOKEN`. JS
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/api/agent/projects` | | `[{project}]` |
-| PUT | `/api/agent/projects` | `{id, ...fields}` upsert | `{project}` |
+| PUT | `/api/agent/projects` | `{id, ...fields}` upsert (`dir`: an absolute path with no `..` segment, or null, else 400; a changed `dir` is logged to `activity` as `project_dir`; the worker uses a folder only when it is inside `projects_root`, `agent/projectdir.mjs`) | `{project}` |
 | GET | `/api/agent/items` | `?project=ID` (optional; all when absent) `&open=1` (todo/doing only) `&refine=pending` `&build=queue|working|pr_open|merge_requested|sent_back|…` | `[{item}]` |
-| POST | `/api/agent/items` | `{project_id, section, title, id?, detail?, due?, owner?, critical?, allow_duplicate?}` | `{item}` (id = slug of title if absent); 409 `{error, duplicate}` on an exact duplicate title |
+| POST | `/api/agent/items` | `{project_id, section, title, id?, detail?, due?, owner?, critical?, allow_duplicate?}` (title ≤ 300, section ≤ 80, id ≤ 120, detail ≤ 20 000 characters; owner `founder`\|`claude`\|`both` or empty; else 400, `itemInputError` in `app/lib/itemStatus.ts`) | `{item}` (id = slug of title if absent); 409 `{error, duplicate}` on an exact duplicate title |
 | GET | `/api/agent/duplicates` | `?project=ID` (optional) | `[[{item}, …]]` groups of exact duplicates, oldest first |
 | PATCH | `/api/agent/items` | `{project_id, id, ...fields}` (status may be `cancelled`; `build_status`, `pr_url`, `build_note`, `cancel_reason`, `duplicate_of`, `blocked_by`; fields outside `ITEM_FIELDS` in `app/lib/sqlbuild.ts` are ignored; `pr_url` must be `https://github.com/<owner>/<repo>/pull/<n>` or null/"" to clear, else 400); linked todos follow `status` as on the site (`done`/`cancelled` tick them, `todo` unticks them, `doing` leaves them) | `{item}` (logs item_events with actor 'agent') |
 | DELETE | `/api/agent/items` | `?project=ID&id=ITEM` | `{ok}` |
@@ -348,7 +356,7 @@ All under `/api/agent/*`, header `Authorization: Bearer $JARVIS_AGENT_TOKEN`. JS
 | PATCH | `/api/agent/todos` | `{id, date? /* null = Someday */, sort?, time? /* null = untimed */, rollovers?, rolled_from?, rolled_at?, done? true\|false}` (the daily roll-forward, the MCP server's ticks; only given fields change; with `done`, a linked item follows: done, or back to todo) | `{todo}`; 404 when there's no such todo |
 | GET | `/api/agent/messages` | `?status=new&limit=5` (oldest first) or `?since=ISO` | `[{message}]` |
 | POST | `/api/agent/messages` | `{text, project_id?, status? 'answered'|'new'|…, reply?, meta?, mode?, item_id?, thread_id?}` a note already answered, or (`status: 'new'`) work queued for the worker | `{message: {id}}` |
-| PATCH | `/api/agent/messages` | `{id, status?, reply?, meta?, opened?, treated?}` (meta merged; reply sets replied_at and clears opened_at) | `{message}` |
+| PATCH | `/api/agent/messages` | `{id, status?, reply?, meta?, opened?, treated?, archived?}` (status one of `new`, `seen`, `working`, `answered`, `done`, `needs_you`, `error`, else 400; meta an object, merged; reply sets replied_at and clears opened_at; other fields ignored) | `{message}` |
 | PATCH | `/api/agent/messages` | `{ids: [uuid…], treated: true\|false}` bulk treat / untreat in one update (≤ 200; work still with Claude is skipped) | `{treated, ids}` (the ids changed) |
 | GET | `/api/agent/stats` | `?bucket=day\|week\|month` (default `day`) `&n=` buckets (default 14 days / 12 weeks from Monday / 12 months, owner's timezone; `days=` still works) `&project=ID` `&items=1` | `{bucket, from, to, tracking_since, overdue_open, days: [{date (bucket start), added, done, done_late, cancelled, items?: {added: [{id, project_id, title}], done: [{id, project_id, title, late}]}}]}` |
 | GET | `/api/agent/costs` | `?project=ID` (`project=` empty = independent only; absent = all) `&all=1` (inactive too) | `[{cost}]` |
@@ -372,8 +380,8 @@ All under `/api/agent/*`, header `Authorization: Bearer $JARVIS_AGENT_TOKEN`. JS
 | GET | `/api/agent/metrics` | `?project=ID&since=YYYY-MM-DD&limit=N` (default 400, newest kept) | `[{project_id, date, metrics, source, updated_at}]` oldest first; `[]` before the table exists |
 | POST | `/api/agent/metrics` | `{project_id, date? /* default today, never future */, metrics: {key: number \| null /* null removes the key */}, source?}` upsert by project + date, keys merged | `{snapshot}` |
 | POST | `/api/agent/heartbeat` | `{worker: 'worker'|'weekly', info?}` | `{ok}` |
-| POST | `/api/agent/import` | `{projects?:[], items?:[], reviews?:[]}` bulk upsert (migration) | `{counts}` |
-| GET | `/api/agent/calendar` | `?from=DATE&to=DATE` | `[{start, end, allDay, title, location, join, busy}]` (`join`: `{url, service}` when the event holds a Meet, Zoom, Teams, Webex or Whereby link, else `null`; `busy`: `false` for an event marked free or a focus block the Sunday plan wrote) |
+| POST | `/api/agent/import` | `{projects?:[], items?:[], reviews?:[]}` bulk upsert (migration); at most 500 projects, 10 000 items and 2 000 reviews, and every row is checked before anything is written (items as in `POST items` plus `id` and `status`; a project's `dir` as in `PUT projects`; a review needs `type`, `title`, `body_md`), else 400 naming the row | `{counts}` |
+| GET | `/api/agent/calendar` | `?from=DATE&to=DATE` | `[{start, end, allDay, title, location, join, busy}]` (`join`: `{url, service}` when the event holds a Meet, Zoom, Teams, Webex or Whereby link, else `null`; `busy`: `false` for an event marked free or a focus block the Sunday plan wrote); 502 `{error, events: []}` when the feeds can't be read, `error` a fixed phrase (`calendarErrorText` in `app/lib/meetings.ts`; the raw error is in the host's logs) |
 | GET | `/api/agent/activity` | `?since=ISO` | `[{at, kind, page, detail}]` server-side action log (the stored `ip` of each row is not returned) |
 | GET | `/api/agent/usage` | `?since=ISO&until=ISO` (default: the last 7 days) | `{totals: {events, clicks, views, sessions, active_days}, top_clicks: [{page, label, target, section, n}], pages: [{page, views, clicks, dead_ends, exits}], dead_end_pages, sequences: [{from, to, n}], paths: [{path, n}], filters: [{page, filters, n}], backtracks: [{page, via, n}], rarely_used: [{page, label, before, now}], truncated}` aggregate of `click_events`: pages group by path + view (filter codes counted apart in `filters`), and consecutive views of one page count as one visit; 503 when the table is missing |
 | DELETE | `/api/agent/usage` | `?days=90` | `{deleted}` raw click events older than that (retention) |

@@ -412,7 +412,7 @@ function QuickAdd({ date, projects, days }: { date: string; projects: P[]; days?
 
 function Events({ events, on, error, nowTime }: { events: CalEvent[]; on: boolean; error?: string; nowTime: string }) {
   if (!on) return <div className="empty">Google Calendar isn&apos;t connected yet. Add your calendar&apos;s secret iCal address to the site settings (see the setup notes) and your appointments show here.</div>;
-  if (error) return <div className="empty">Couldn&apos;t read your calendar just now ({error}). It retries every 5 minutes.</div>;
+  if (error) return <div className="empty">Couldn&apos;t read your calendar just now: {error}. It tries again every 5 minutes.</div>;
   if (!events.length) return <div className="empty">Nothing on the calendar.</div>;
   return (
     <div className="events">

@@ -31,6 +31,8 @@ import { queueDueReviews, runProjectReview } from "./reviewrun.mjs";
 import { setupProject, queueSetupDue } from "./setup.mjs";
 import { hooksDirOf, hookChanges, hookChangeNote, restoreHooks, snapshotHooks } from "./githooks.mjs";
 import { prMergeRefusal } from "./prurl.mjs";
+import { dirRefusal } from "./projectdir.mjs";
+import { runCapStatus, capReason } from "./runcap.mjs";
 
 const VERSION = (() => { try { return fs.readFileSync(path.join(JARVIS_ROOT, "VERSION"), "utf8").trim(); } catch { return "dev"; } })();
 const W = CONFIG.worker || {};
@@ -62,8 +64,12 @@ const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encodi
 const gitCommonDir = (dir) => { try { return git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"); } catch { return null; } };
 const tryGit = (dir, ...args) => { try { return git(dir, ...args); } catch { return null; } };
 
-export function repoInfo(dir) {
-  if (!dir || !fs.existsSync(dir)) return null;
+/**
+ * The project's own git repository: `dir` must be a folder inside projects_root (H 8.8: the site sets `dir`, so it
+ * could name any repository on the Mac), the top of a repo, with an origin and a base branch. Null otherwise.
+ */
+export function repoInfo(dir, root = PROJECTS_ROOT) {
+  if (!dir || dirRefusal(dir, root)) return null;
   const top = tryGit(dir, "rev-parse", "--show-toplevel");
   // ~/Projects itself is an unrelated repo: only accept a repo rooted at the project dir
   if (!top || path.resolve(top) !== path.resolve(dir)) return null;
@@ -92,6 +98,16 @@ function linkNodeModules(src, dst) {
 }
 
 /** A throwaway worktree on `branch`: new from the base, or continuing a branch already on origin (a PR sent back). */
+/**
+ * Why a project's folder may not be used by any run, or null. Only a folder that exists here is checked: one that isn't
+ * on this Mac is not run in anyway (the callers fall back or skip, as before).
+ */
+export function projectDirRefusal(project, root = PROJECTS_ROOT) {
+  if (!project?.dir || !fs.existsSync(project.dir)) return null;
+  const why = dirRefusal(project.dir, root);
+  return why ? `${project.name || project.id}'s folder (${String(project.dir).slice(0, 200)}) can't be used: ${why} (${root})` : null;
+}
+
 export function makeWorktree(project, repo, shortId, wanted = null) {
   const wtRoot = path.join(path.dirname(repo.top), ".jarvis-worktrees");
   fs.mkdirSync(wtRoot, { recursive: true });
@@ -243,21 +259,49 @@ function reviewText(r, tab) {
   return text.length > 40000 ? text.slice(0, 40000) + "\n\n[…truncated; read the rest with the CLI: reviews --full]" : text;
 }
 
+/** A run refused by the daily cap (agent/runcap.mjs), before the message is touched. */
+const cappedError = (cap) => Object.assign(new Error(capReason(cap)), { capped: true, cap });
+
+/**
+ * The cap stopped this message: nothing ran, so nothing failed. A plain message goes back to "new" and is answered on
+ * the first pass tomorrow. A build item's message is closed with a note and the item goes back to the build queue
+ * (sent back, if it was), so tomorrow's pass queues it again rather than finding a stale "working" build.
+ */
+async function deferCapped(m, why) {
+  if (m.item_id && m.project_id) {
+    const sentBack = m.meta?.sent_back === true || /\(sent back\)$/.test(m.text || "");
+    await api("PATCH", "/api/agent/messages", { id: m.id, status: "answered", reply: `Not started: ${why}. The build is queued again and starts on the first worker pass tomorrow.`, meta: { kind: "capped" } });
+    await api("PATCH", "/api/agent/items", { project_id: m.project_id, id: m.item_id, build_status: sentBack ? "sent_back" : null });
+  } else await api("PATCH", "/api/agent/messages", { id: m.id, status: "new", meta: { capped: todayTZ() } });
+}
+
 async function handle(message, projects) {
   const shortId = message.id.replace(/-/g, "").slice(0, 8);
   const project = projects.find((p) => p.id === message.project_id) || null;
+  // Every mode below runs Claude: past the daily cap, leave the message as it is (the pass defers it).
+  const cap = runCapStatus();
+  if (cap.reached) throw cappedError(cap.cap);
   await api("PATCH", "/api/agent/messages", { id: message.id, status: "seen" });
   // A paused project's audits and reviews wait: Screenings and Run now are declined until it is resumed.
   if (project?.paused_at && (message.mode === "screen" || message.mode === "review")) {
     log("declined, project paused", message.mode, project.id);
     return api("PATCH", "/api/agent/messages", { id: message.id, status: "answered", reply: `${project.name} is paused, so its audits and reviews are on hold. Resume it from its page, then run this again.` });
   }
+  // A folder outside projects_root is never run in, whatever the mode (H 8.8): say so, and a build item records it.
+  const outside = projectDirRefusal(project);
+  if (outside) {
+    log("refused, project folder outside projects_root", message.id, project.id);
+    await api("PATCH", "/api/agent/messages", { id: message.id, status: "needs_you", reply: `NEEDS YOU: ${outside}. Nothing ran. Fix the folder on the project (\`node agent/projects.mjs sync\` registers it from projects_root), then send this again.` });
+    if (message.item_id) await api("PATCH", "/api/agent/items", { project_id: project.id, id: message.item_id, build_status: "failed", build_note: `Not built: ${outside}.`.slice(0, 500) }).catch((e) => log("item build update failed", message.item_id, e.message));
+    return;
+  }
   if (message.mode === "plan") return planProject(message, project, log); // "Plan this project" button
   if (message.mode === "screen") return screenProject(message, project, log); // Docs and reviews → Screenings → Run
   if (message.mode === "review") return runProjectReview(message, project, log); // Settings → Run now, or the project's own schedule
   if (message.mode === "setup") return setupProject(message, project, log); // Start new project / a project loaded or updated (setup.mjs)
   const dir = project?.dir && fs.existsSync(project.dir) ? project.dir : JARVIS_ROOT;
-  const repo = project ? repoInfo(dir) : null;
+  // Builds only ever happen in the project's own folder: the Jarvis folder is a fallback for reading, never a repo to build in.
+  const repo = project && dir === project.dir ? repoInfo(dir) : null;
   // The build run of an in-progress item (queued by queueBuilds): one branch per item, so a PR sent back continues there.
   const item = message.item_id && project ? (await api("GET", "/api/agent/items" + qs({ project: project.id }))).find((i) => i.id === message.item_id) || null : null;
   // The owner picks: "discuss" (read-only, lighter model) or "build" (branch + PR). Old messages: "auto".
@@ -382,6 +426,8 @@ async function handle(message, projects) {
  */
 async function queueBuilds(projects, log) {
   if (W.allow_build === false) return;
+  // Past the daily run cap no build starts today: queueing one would only leave a "working" item that never runs.
+  if (runCapStatus().reached) return;
   // Trust the filter only as far as the rows say: an older API that ignores ?build= returns every item.
   const inflight = (await api("GET", "/api/agent/items" + qs({ build: "working" }))).filter((i) => i.build_status === "working");
   if (inflight.length) {
@@ -398,13 +444,18 @@ async function queueBuilds(projects, log) {
   const next = [...back, ...queued].sort((a, b) => Number(b.critical) - Number(a.critical) || (a.due || "9").localeCompare(b.due || "9"))[0];
   if (!next) return;
   const project = projects.find((p) => p.id === next.project_id);
+  const outside = projectDirRefusal(project);
+  if (outside) {
+    await api("PATCH", "/api/agent/items", { project_id: next.project_id, id: next.id, build_status: "failed", build_note: `Not built: ${outside}.`.slice(0, 500) });
+    return logChanged(`build-dir:${next.id}`, outside, "build refused, project folder outside projects_root", next.project_id, next.id);
+  }
   const repo = project?.dir && fs.existsSync(project.dir) ? repoInfo(project.dir) : null;
   if (!repo) {
     await api("PATCH", "/api/agent/items", { project_id: next.project_id, id: next.id, build_status: "failed", build_note: "This project has no git repository with a remote on this Mac, so Claude can't build it from the dashboard." });
     return log("build skipped, no repo", next.project_id, next.id);
   }
   const text = `Build checklist item [${next.id}]: ${next.title}${next.build_status === "sent_back" ? " (sent back)" : ""}`;
-  const { message } = await api("POST", "/api/agent/messages", { text, project_id: next.project_id, status: "new", mode: "build", item_id: next.id, meta: { kind: "build-item" } });
+  const { message } = await api("POST", "/api/agent/messages", { text, project_id: next.project_id, status: "new", mode: "build", item_id: next.id, meta: { kind: "build-item", ...(next.build_status === "sent_back" ? { sent_back: true } : {}) } });
   await api("PATCH", "/api/agent/items", { project_id: next.project_id, id: next.id, build_status: "working" });
   log("build queued", next.project_id, next.id, message?.id);
 }
@@ -422,10 +473,12 @@ async function mergeApproved(projects, log) {
   for (const it of items) {
     const project = projects.find((p) => p.id === it.project_id);
     const repo = project?.dir && fs.existsSync(project.dir) ? repoInfo(project.dir) : null;
-    // Belt and braces with the API's shape check: merge only a PR in this project's own repository, never another one.
-    const refusal = repo ? prMergeRefusal(it.pr_url, repo.origin) : null;
+    // Belt and braces with the API's shape check: merge only a PR in this project's own repository, never another one,
+    // and only when that repository is a folder inside projects_root (the site sets the folder: H 8.8).
+    const outside = projectDirRefusal(project);
+    const refusal = outside || (repo ? prMergeRefusal(it.pr_url, repo.origin) : null);
     if (refusal) {
-      await api("PATCH", "/api/agent/items", { project_id: it.project_id, id: it.id, build_status: "failed", build_note: `Not merged: ${refusal}. Check the PR link on this item; nothing was merged.`.slice(0, 500) }).catch(() => {});
+      await api("PATCH", "/api/agent/items", { project_id: it.project_id, id: it.id, build_status: "failed", build_note: `Not merged: ${refusal}. ${outside ? "Nothing" : "Check the PR link on this item; nothing"} was merged.`.slice(0, 500) }).catch(() => {});
       logChanged(`merge:${it.id}`, refusal, "merge refused", it.project_id, it.id, it.pr_url, refusal);
       continue;
     }
@@ -521,6 +574,9 @@ async function pass() {
       if (!messages.length) return;
       // Once per pass, before the first message: a signed-out Claude would turn every message into an error.
       if (round === 0) {
+        // Past the daily run cap (worker.max_runs_per_day): messages wait in "new" for tomorrow; logged once a day.
+        const cap = runCapStatus();
+        if (cap.reached) return logChanged("run-cap", cap.day, `${capReason(cap.cap)}; ${messages.length}+ message(s) wait for tomorrow`);
         const c = await checkClaude({ log });
         if (!c.ok && c.auth) { log("claude isn't signed in, leaving messages for the next pass", c.why); await tellLoginExpired(c.why, "worker", { log }); return; }
       }
@@ -528,6 +584,12 @@ async function pass() {
         done.add(m.id);
         try { await handle(m, projects); }
         catch (e) {
+          if (e.capped) {
+            // Nothing ran: no error on the message, and no more messages this pass (they'd be refused too).
+            logChanged("run-cap", todayTZ(), "run cap reached, the rest waits for tomorrow", m.id, e.message);
+            await deferCapped(m, capReason(e.cap)).catch((e2) => log("could not defer the capped message", m.id, e2.message));
+            return;
+          }
           log("error", m.id, e.message);
           await api("PATCH", "/api/agent/messages", { id: m.id, status: "error", reply: `The worker hit an error: ${e.message.slice(0, 500)}` }).catch((e2) => log("could not report error", e2.message));
         }

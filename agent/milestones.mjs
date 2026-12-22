@@ -5,7 +5,8 @@
 // every pass; sync and plan run it first. `node agent/milestones.mjs` runs one pass by hand.
 import fs from "node:fs";
 import path from "node:path";
-import { api, makeLog } from "./lib.mjs";
+import { api, makeLog, PROJECTS_ROOT } from "./lib.mjs";
+import { dirRefusal } from "./projectdir.mjs";
 import { findPrd, moveMilestoneRows, parseMilestones } from "./structure.mjs";
 
 export const pendingMoves = (p) => (p?.deadlines || []).some((d) => d?.prd);
@@ -16,6 +17,7 @@ export async function applyMilestoneMoves(projects, log = makeLog("milestones"))
   const done = [];
   for (const p of list) {
     if (!p.dir || !fs.existsSync(p.dir)) continue; // folder not on this Mac: stays pending
+    if (dirRefusal(p.dir, PROJECTS_ROOT)) { log("milestone write-back skipped, folder outside projects_root", p.id); continue; } // H 8.8: never write outside it
     let deadlines = p.deadlines.map(({ prd, ...d }) => d);
     try {
       const file = findPrd(p.dir) || path.join(p.dir, "PRD.md"); // none: the read below throws ENOENT, as before

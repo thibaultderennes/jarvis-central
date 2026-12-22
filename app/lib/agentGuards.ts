@@ -20,3 +20,16 @@ export const agentMayWriteKv = (key: unknown): boolean => typeof key === "string
  * (`mail.token_hash`, written only through `PUT /api/agent/mail`, so the agent token can replace it but never read it back).
  */
 export const agentMayReadKv = (key: unknown): boolean => typeof key === "string" && !/^(session|auth)\./i.test(key) && !/^mail\.token/i.test(key);
+
+/**
+ * A project folder the agent token may set (`PUT /api/agent/projects`, audit H 8.8): null or "" (no folder), or an
+ * absolute path of at most 1000 characters with no `..` segment and no NUL. The Mac does the real check: the worker
+ * runs in a folder only when its real path is inside `projects_root` (agent/projectdir.mjs); this only keeps an
+ * obviously wrong value out of the database.
+ */
+export function agentProjectDirOk(v: unknown): boolean {
+  if (v === null || v === undefined || v === "") return true;
+  if (typeof v !== "string" || v.length > 1000 || v.includes("\0")) return false;
+  if (!v.startsWith("/")) return false;
+  return !v.split("/").includes("..");
+}
