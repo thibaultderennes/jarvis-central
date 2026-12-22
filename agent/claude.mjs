@@ -1,5 +1,6 @@
 // Headless `claude -p` runner shared by the worker and the weekly reviews.
 import { spawn } from "node:child_process";
+import { claimRun, capReason } from "./runcap.mjs";
 
 export const CLAUDE_BIN = process.env.CLAUDE_BIN || "claude";
 
@@ -60,8 +61,19 @@ export function sandboxSettings({ allowWrite = [] } = {}) {
  * Run `claude -p` and return {result, cost_usd, duration_s, raw, is_error}.
  * Permission mode `dontAsk`: anything not in --allowedTools is denied without a prompt
  * (headless runs have nobody to answer one).
+ * Every run counts against the daily cap (`worker.max_runs_per_day`, agent/runcap.mjs); once it is reached the run is
+ * refused before it starts with an error carrying `.capped`, so callers can leave the work for tomorrow instead of
+ * calling it failed. `counted: false` is only for the one-turn sign-in check (agent/preflight.mjs).
  */
-export function runClaude({ prompt, cwd, allowedTools = [], disallowedTools = [], addDirs = [], pluginDirs = [], resume = null, tools, maxTurns = 60, timeoutMs = 25 * 60_000, model, sandbox = null, log = () => {} }) {
+export function runClaude({ prompt, cwd, allowedTools = [], disallowedTools = [], addDirs = [], pluginDirs = [], resume = null, tools, maxTurns = 60, timeoutMs = 25 * 60_000, model, sandbox = null, counted = true, log = () => {} }) {
+  if (counted) {
+    const take = claimRun({ log });
+    if (!take.allowed) {
+      const why = capReason(take.cap);
+      log("claude run refused:", why);
+      return Promise.reject(Object.assign(new Error(why.charAt(0).toUpperCase() + why.slice(1) + "."), { capped: true, cap: take.cap }));
+    }
+  }
   const args = ["-p", prompt, "--output-format", "json", "--permission-mode", "dontAsk", "--max-turns", String(maxTurns)];
   if (tools !== undefined) args.push("--tools", tools); // "" = no tools at all (pure text/JSON calls)
   if (allowedTools.length) args.push("--allowedTools", ...allowedTools);

@@ -24,6 +24,7 @@ import { api, qs, makeLog, acquireLock, todayTZ, addDays, mondayOf, tzDayStart, 
 import { dirRefusal } from "./projectdir.mjs";
 import { scan, statsForDir, statsByCwd } from "./transcripts.mjs";
 import { runClaude } from "./claude.mjs";
+import { runCapStatus, capReason } from "./runcap.mjs";
 import { reviewEvery, reviewWindow } from "./projectsettings.mjs";
 import { metricsGaps, gapLine, gapOptions, sourceList } from "./metrics.mjs";
 import { ROLES, ADVISOR_TOOLS, STANCE, personaFor, oneLiner, memoryDirs, advisorPrompt, synthesisPrompt } from "./advisors.mjs";
@@ -421,6 +422,10 @@ async function main() {
   // Before anything costs money: the site must answer and Claude must be signed in. If not, stop plainly; for the
   // Monday run the worker starts it again within the hour (preflight.mjs catchUpWeekly).
   if (!DRY && !OFFLINE) {
+    // Past the daily run cap nothing would run: stop before the checks. The Monday run isn't marked started, so the
+    // worker starts it again on a pass tomorrow (preflight.mjs catchUpWeekly); a one-project run is pressed again.
+    const cap = runCapStatus();
+    if (cap.reached) { log("stopping:", capReason(cap.cap), full ? "(the worker starts it again tomorrow)" : ""); release(); return; }
     if (!(await waitForSite({ log }).catch((e) => (log("website refused the agent", e.message), false)))) {
       log("stopping: the website can't be reached", full ? "(the worker retries within the hour)" : ""); release(); process.exitCode = 1; return;
     }

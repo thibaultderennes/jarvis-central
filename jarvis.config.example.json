@@ -45,7 +45,8 @@
     "discuss_model": "sonnet",
     "build_model": null,
     "build_mode": "goibniu",
-    "timeout_minutes": 25
+    "timeout_minutes": 25,
+    "max_runs_per_day": 40
   },
 
   "project_setup": {

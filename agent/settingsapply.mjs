@@ -21,7 +21,9 @@ export const ALLOWED = ["planner", "reviews", "worker", "project_setup", "usage"
  * of these *off* is a hand edit too — the same key either way, so there is one rule to remember and read in the diff.
  */
 export const NEVER = ["worker.allow_build", "reviews.repo_scout", "project_setup.auto_on_load", "project_setup.auto_on_update",
-  "calendars.write_google", "calendars.write_apple_feed"];
+  "calendars.write_google", "calendars.write_apple_feed",
+  // The spend limit (audit H 8.6): raising or removing it would let a loop use more of the plan than the owner chose.
+  "worker.max_runs_per_day"];
 const KEY = /^[a-z][a-z0-9_]*(?:\.[A-Za-z0-9_-]+){1,4}$/;
 const kind = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 const getPath = (o, parts) => parts.reduce((x, k) => (x && typeof x === "object" && !Array.isArray(x) ? x[k] : undefined), o);

@@ -13,12 +13,13 @@ const readStamp = (name) => { try { return fs.readFileSync(stamp(name), "utf8").
 const writeStamp = (name, v) => fs.writeFileSync(stamp(name), String(v));
 
 /**
- * One tiny `claude -p` call, no tools. {ok: true} or {ok: false, auth, why}: `auth` means the login is gone
+ * One tiny `claude -p` call, no tools, not counted against the daily run cap (it runs at most once per job, before the
+ * real work, and the callers check the cap before it). {ok: true} or {ok: false, auth, why}: `auth` means the login is gone
  * (so stop and tell the owner); otherwise it's something else (network, outage) and the caller decides.
  */
 export async function checkClaude({ log = () => {} } = {}) {
   try {
-    const res = await runClaude({ prompt: "Reply with the single word OK.", cwd: JARVIS_ROOT, tools: "", maxTurns: 1, timeoutMs: 3 * 60_000, model: "haiku", log });
+    const res = await runClaude({ prompt: "Reply with the single word OK.", cwd: JARVIS_ROOT, tools: "", maxTurns: 1, timeoutMs: 3 * 60_000, model: "haiku", counted: false, log });
     const text = `${res.result}\n${res.raw?.error || ""}`;
     if (isAuthError(text)) return { ok: false, auth: true, why: firstLine(text) };
     if (res.is_error) return { ok: false, auth: false, why: firstLine(text) || res.subtype || "claude returned an error" };

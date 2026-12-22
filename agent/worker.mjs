@@ -32,6 +32,7 @@ import { setupProject, queueSetupDue } from "./setup.mjs";
 import { hooksDirOf, hookChanges, hookChangeNote, restoreHooks, snapshotHooks } from "./githooks.mjs";
 import { prMergeRefusal } from "./prurl.mjs";
 import { dirRefusal } from "./projectdir.mjs";
+import { runCapStatus, capReason } from "./runcap.mjs";
 
 const VERSION = (() => { try { return fs.readFileSync(path.join(JARVIS_ROOT, "VERSION"), "utf8").trim(); } catch { return "dev"; } })();
 const W = CONFIG.worker || {};
@@ -258,9 +259,28 @@ function reviewText(r, tab) {
   return text.length > 40000 ? text.slice(0, 40000) + "\n\n[…truncated; read the rest with the CLI: reviews --full]" : text;
 }
 
+/** A run refused by the daily cap (agent/runcap.mjs), before the message is touched. */
+const cappedError = (cap) => Object.assign(new Error(capReason(cap)), { capped: true, cap });
+
+/**
+ * The cap stopped this message: nothing ran, so nothing failed. A plain message goes back to "new" and is answered on
+ * the first pass tomorrow. A build item's message is closed with a note and the item goes back to the build queue
+ * (sent back, if it was), so tomorrow's pass queues it again rather than finding a stale "working" build.
+ */
+async function deferCapped(m, why) {
+  if (m.item_id && m.project_id) {
+    const sentBack = m.meta?.sent_back === true || /\(sent back\)$/.test(m.text || "");
+    await api("PATCH", "/api/agent/messages", { id: m.id, status: "answered", reply: `Not started: ${why}. The build is queued again and starts on the first worker pass tomorrow.`, meta: { kind: "capped" } });
+    await api("PATCH", "/api/agent/items", { project_id: m.project_id, id: m.item_id, build_status: sentBack ? "sent_back" : null });
+  } else await api("PATCH", "/api/agent/messages", { id: m.id, status: "new", meta: { capped: todayTZ() } });
+}
+
 async function handle(message, projects) {
   const shortId = message.id.replace(/-/g, "").slice(0, 8);
   const project = projects.find((p) => p.id === message.project_id) || null;
+  // Every mode below runs Claude: past the daily cap, leave the message as it is (the pass defers it).
+  const cap = runCapStatus();
+  if (cap.reached) throw cappedError(cap.cap);
   await api("PATCH", "/api/agent/messages", { id: message.id, status: "seen" });
   // A paused project's audits and reviews wait: Screenings and Run now are declined until it is resumed.
   if (project?.paused_at && (message.mode === "screen" || message.mode === "review")) {
@@ -406,6 +426,8 @@ async function handle(message, projects) {
  */
 async function queueBuilds(projects, log) {
   if (W.allow_build === false) return;
+  // Past the daily run cap no build starts today: queueing one would only leave a "working" item that never runs.
+  if (runCapStatus().reached) return;
   // Trust the filter only as far as the rows say: an older API that ignores ?build= returns every item.
   const inflight = (await api("GET", "/api/agent/items" + qs({ build: "working" }))).filter((i) => i.build_status === "working");
   if (inflight.length) {
@@ -433,7 +455,7 @@ async function queueBuilds(projects, log) {
     return log("build skipped, no repo", next.project_id, next.id);
   }
   const text = `Build checklist item [${next.id}]: ${next.title}${next.build_status === "sent_back" ? " (sent back)" : ""}`;
-  const { message } = await api("POST", "/api/agent/messages", { text, project_id: next.project_id, status: "new", mode: "build", item_id: next.id, meta: { kind: "build-item" } });
+  const { message } = await api("POST", "/api/agent/messages", { text, project_id: next.project_id, status: "new", mode: "build", item_id: next.id, meta: { kind: "build-item", ...(next.build_status === "sent_back" ? { sent_back: true } : {}) } });
   await api("PATCH", "/api/agent/items", { project_id: next.project_id, id: next.id, build_status: "working" });
   log("build queued", next.project_id, next.id, message?.id);
 }
@@ -552,6 +574,9 @@ async function pass() {
       if (!messages.length) return;
       // Once per pass, before the first message: a signed-out Claude would turn every message into an error.
       if (round === 0) {
+        // Past the daily run cap (worker.max_runs_per_day): messages wait in "new" for tomorrow; logged once a day.
+        const cap = runCapStatus();
+        if (cap.reached) return logChanged("run-cap", cap.day, `${capReason(cap.cap)}; ${messages.length}+ message(s) wait for tomorrow`);
         const c = await checkClaude({ log });
         if (!c.ok && c.auth) { log("claude isn't signed in, leaving messages for the next pass", c.why); await tellLoginExpired(c.why, "worker", { log }); return; }
       }
@@ -559,6 +584,12 @@ async function pass() {
         done.add(m.id);
         try { await handle(m, projects); }
         catch (e) {
+          if (e.capped) {
+            // Nothing ran: no error on the message, and no more messages this pass (they'd be refused too).
+            logChanged("run-cap", todayTZ(), "run cap reached, the rest waits for tomorrow", m.id, e.message);
+            await deferCapped(m, capReason(e.cap)).catch((e2) => log("could not defer the capped message", m.id, e2.message));
+            return;
+          }
           log("error", m.id, e.message);
           await api("PATCH", "/api/agent/messages", { id: m.id, status: "error", reply: `The worker hit an error: ${e.message.slice(0, 500)}` }).catch((e2) => log("could not report error", e2.message));
         }

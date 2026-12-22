@@ -10,18 +10,21 @@ import path from "node:path";
 import { api, qs, CONFIG, todayTZ, addDays, parseModelJSON, JARVIS_ROOT, PROJECTS_ROOT } from "./lib.mjs";
 import { dirRefusal } from "./projectdir.mjs";
 import { runClaude } from "./claude.mjs";
+import { runCapStatus } from "./runcap.mjs";
 
 const DEFAULT_EST = 60; // minutes assumed for items without an estimate when measuring a day's load
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const wd = (d) => WD[new Date(d + "T12:00:00Z").getUTCDay()];
 
 export async function refinePending(projects, log) {
+  if (runCapStatus().reached) return; // past the daily run cap: items stay pending and are refined tomorrow
   let pending = await api("GET", "/api/agent/items" + qs({ refine: "pending" }));
   // A comment is an explicit request, so it's answered even when refining new items is turned off.
   if (CONFIG.worker?.refine_new_items === false) pending = pending.filter((i) => i.refine_request);
   for (const it of pending.slice(0, 2)) {
     try { await refineOne(it, projects, log); }
     catch (e) {
+      if (e.capped) return log("refine waits for tomorrow", it.project_id, it.id, e.message); // still pending, not an error
       log("refine failed", it.project_id, it.id, e.message);
       await api("PATCH", "/api/agent/items", { project_id: it.project_id, id: it.id, refine: "error", refine_note: `Couldn't refine: ${e.message.slice(0, 300)}` }).catch(() => {});
     }

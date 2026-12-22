@@ -38,8 +38,16 @@
      usage, calendars, a few metrics and audits timings) are written, with the same type as the value they replace;
      anything that points at a file, folder or command stays a hand edit, and so does every key in its `NEVER` list —
      the switches that would grant the tool a capability (`worker.allow_build`, `reviews.repo_scout`,
-     `project_setup.auto_on_load` / `auto_on_update`, `calendars.write_*`), in either direction. The worker checks
-     every pass.
+     `project_setup.auto_on_load` / `auto_on_update`, `calendars.write_*`), in either direction, and the daily run
+     cap `worker.max_runs_per_day`. The worker checks every pass.
+   - `runcap.mjs`: the daily cap on headless Claude runs (`worker.max_runs_per_day`, default 40, 0 = no cap). Every
+     `runClaude` (agent/claude.mjs) takes one run from the local day's count in `~/.cache/jarvis/runs-today.json`
+     first and is refused with `.capped` once the cap is reached (only the one-turn sign-in check in `preflight.mjs`
+     is not counted). Past the cap the worker starts nothing: messages stay `new`, a build item goes back to the queue,
+     pending items stay pending and the Monday run waits; all of it runs on the first pass of the next day. `doctor.mjs`
+     shows today's count against the cap.
+   - `projectdir.mjs`: `dirRefusal`/`insideRoot`: a project's folder is used (run in, built in, merged from, written
+     to) only when its real path is strictly inside `projects_root` (audit H 8.8).
    - `rescan.mjs`: runs a project-folder scan when "Refresh project folders" was pressed on the Admin page (kv
      `projects.rescan`); the worker checks every pass, `node agent/rescan.mjs` runs one check by hand. It updates
      registered projects but never registers a new folder: new folders come back as `proposed` payloads that the owner
