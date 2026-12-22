@@ -53,7 +53,7 @@ These rules are for the maintainer's sessions in this repo; someone who only ins
 - **The loop.** An item in `build` set to **in progress is the go**: Claude builds it on a branch, the checks in rule 7
   gate the PR, the maintainer merges. Nothing merges on its own; the Jarvis worker follows the same rule (branch
   `jarvis/<id>` + PR, merged only when the maintainer presses merge).
-- **3-day audit.** The prompts in [`docs/audits/PROMPTS.md`](docs/audits/PROMPTS.md) run against `main` every 3 days
+- **Weekly audit.** The prompts in [`docs/audits/PROMPTS.md`](docs/audits/PROMPTS.md) run against `main` once a week
   (a scheduled Claude Code routine, or by hand). Each report is `docs/audits/YYYY-MM-DD-audit.md`; fixes come as PRs,
   regressions against the previous report first. Nothing merges on its own.
 - **"Plan this project"** on Jarvis reads this file, `PRD.md`, `docs/audits/` and the checklist, then adds only missing
