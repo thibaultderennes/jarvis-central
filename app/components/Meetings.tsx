@@ -7,7 +7,7 @@ import type { CalEvent } from "@/lib/calendar";
  */
 export default function Meetings({ events, today, tomorrow, on, error }: { events: CalEvent[]; today: string; tomorrow: string; on: boolean; error?: string }) {
   if (!on) return <div className="empty">Connect a calendar (SETUP.md, Calendars) to see your meetings here.</div>;
-  if (error) return <div className="empty">Couldn&apos;t read your calendar just now ({error}). It retries every 5 minutes.</div>;
+  if (error) return <div className="empty">Couldn&apos;t read your calendar just now: {error}. It tries again every 5 minutes.</div>;
   if (!events.length) return <div className="empty">No meetings in the next 7 days.</div>;
   const day = (d: string) => (d === today ? "Today" : d === tomorrow ? "Tomorrow" : fmtDate(d, { weekday: "short", day: "numeric" }));
   return (

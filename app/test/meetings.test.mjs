@@ -1,7 +1,7 @@
 // Meetings (lib/meetings.ts): which text becomes a join link, and which events count as upcoming.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { focusFit, joinLink, meetingLink, meetingMinutes, upcomingMeetings } from "../lib/meetings.ts";
+import { calendarErrorText, focusFit, joinLink, meetingLink, meetingMinutes, upcomingMeetings } from "../lib/meetings.ts";
 
 test("Meet, Zoom, Teams, Webex and Whereby links are found in a URL, a location or a description", () => {
   assert.deepEqual(joinLink("https://meet.google.com/abc-defg-hij"), { url: "https://meet.google.com/abc-defg-hij", service: "Meet" });
@@ -109,4 +109,13 @@ test("focus fit: meetings come out of the day's focus, and the work is measured 
   assert.deepEqual(focusFit(360, 500, 0), { free: 0, over: 0, fill: 0 }, "nothing due: nothing to warn about");
   assert.deepEqual(focusFit(360, NaN, 90), { free: 360, over: 0, fill: 25 });
   assert.deepEqual(focusFit(360, -30, 90), { free: 360, over: 0, fill: 25 });
+});
+
+test("calendarErrorText: a fixed phrase for each way the feed fails, never the raw message (audit H 9.8)", () => {
+  assert.equal(calendarErrorText(Object.assign(new Error("Calendar fetch failed (404)"), { feedStatus: 404 })), "the calendar feed answered 404");
+  assert.equal(calendarErrorText(Object.assign(new Error("x"), { name: "TimeoutError" })), "the calendar feed didn't answer in time");
+  assert.equal(calendarErrorText(new TypeError("fetch failed")), "the calendar feed couldn't be reached");
+  const raw = new Error("Unexpected token at https://calendar.example.com/private/secret-token/basic.ics line 3");
+  assert.equal(calendarErrorText(raw), "the calendar feed couldn't be read");
+  for (const odd of [null, undefined, "boom", { feedStatus: "404" }, { feedStatus: 99999 }]) assert.equal(calendarErrorText(odd), "the calendar feed couldn't be read");
 });

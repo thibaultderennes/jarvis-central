@@ -93,3 +93,17 @@ export function focusFit(capMinutes: number, meetings: number, work: number): { 
   const free = Math.max(0, capMinutes - Math.max(0, meetings || 0));
   return { free, over: Math.max(0, work - free), fill: free > 0 ? Math.min(100, (work / free) * 100) : work > 0 ? 100 : 0 };
 }
+
+/**
+ * What the dashboard and the agent API say when the calendar can't be read: one of four fixed phrases, never the raw
+ * error (audit H 9.8), which goes to the host's logs instead. The phrase only says where it broke, for the retry hint.
+ * `feedStatus` is the HTTP status lib/calendar.ts puts on a feed that answered with an error.
+ */
+export function calendarErrorText(e: unknown): string {
+  const status = (e as { feedStatus?: unknown } | null)?.feedStatus;
+  if (typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599) return `the calendar feed answered ${status}`;
+  const name = (e as { name?: unknown } | null)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return "the calendar feed didn't answer in time";
+  if (e instanceof TypeError && /fetch/i.test(e.message)) return "the calendar feed couldn't be reached";
+  return "the calendar feed couldn't be read";
+}

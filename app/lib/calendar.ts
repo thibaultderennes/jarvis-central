@@ -1,6 +1,6 @@
 import ical, { type CalendarResponse, type VEvent } from "node-ical";
 import { addDays, isoInTZ, timeInTZ, TZ } from "./time";
-import { joinLink, PLAN_NOTE, type JoinLink } from "./meetings";
+import { calendarErrorText, joinLink, PLAN_NOTE, type JoinLink } from "./meetings";
 
 /**
  * One event on one day.
@@ -23,14 +23,17 @@ async function load(): Promise<CalendarResponse[]> {
   if (cache && Date.now() - cache.at < 5 * 60_000) return cache.data;
   const data = await Promise.all(urls().map(async (u) => {
     const res = await fetch(u, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) throw new Error(`Calendar fetch failed (${res.status})`);
+    if (!res.ok) throw Object.assign(new Error(`Calendar fetch failed (${res.status})`), { feedStatus: res.status });
     return ical.sync.parseICS(await res.text());
   }));
   cache = { at: Date.now(), data };
   return data;
 }
 
-/** Events touching [from, to] (inclusive, YYYY-MM-DD in the owner's timezone), recurring ones expanded. */
+/**
+ * Events touching [from, to] (inclusive, YYYY-MM-DD in the owner's timezone), recurring ones expanded. `error` is a
+ * fixed phrase (calendarErrorText); the raw error is logged on the host, never shown or answered.
+ */
 export async function getEvents(from: string, to: string): Promise<{ events: CalEvent[]; error?: string }> {
   if (!calendarConfigured()) return { events: [] };
   try {
@@ -71,6 +74,7 @@ export async function getEvents(from: string, to: string): Promise<{ events: Cal
     out.sort((a, b) => a.date.localeCompare(b.date) || Number(b.allDay) - Number(a.allDay) || (a.startTime || "").localeCompare(b.startTime || ""));
     return { events: out };
   } catch (e) {
-    return { events: [], error: e instanceof Error ? e.message : "Calendar unavailable" };
+    console.error("calendar: feeds unavailable", e);
+    return { events: [], error: calendarErrorText(e) };
   }
 }

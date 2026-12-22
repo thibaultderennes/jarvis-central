@@ -319,7 +319,7 @@ function Agenda({ events, todos, blocks, on, error, nowM, pmap, nextEv }: { even
       </h2>
       <div className="td-railbody" ref={body}>
         {!on && <div className="empty">Google Calendar isn&apos;t connected yet. Add your calendar&apos;s secret iCal address in the site settings and appointments show here.</div>}
-        {on && error && <div className="empty">Couldn&apos;t read your calendar just now ({error}). It retries every 5 minutes.</div>}
+        {on && error && <div className="empty">Couldn&apos;t read your calendar just now: {error}. It tries again every 5 minutes.</div>}
         {allDay.length > 0 && <div className="td-allday">{allDay.map((e) => <span key={e.id}>{e.title}</span>)}</div>}
         <div className="td-time" style={{ height: (h1 - h0) * PX }}>
           {Array.from({ length: h1 - h0 }, (_, i) => <div key={i} className="hr" style={{ top: i * PX }}><span>{hhmm((h0 + i) * 60)}</span></div>)}
