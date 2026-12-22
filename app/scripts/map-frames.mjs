@@ -13,6 +13,7 @@
 //   --width 375 --height 812              viewport; under 760 px it also emulates a phone (touch, mobile)
 //   --cpu 4                               CPU slowdown (4 = a mid-range phone, as Lighthouse uses)
 //   --theme light|dark                    prefers-color-scheme
+//   --reduced-motion                      prefers-reduced-motion: reduce (the scene's own motion stops)
 //   --runs 3                              repeat each gesture, report the pooled numbers
 //   --shot file.png                       save a screenshot after loading (and skip measuring with --no-measure)
 //   --json                                print the raw numbers as JSON
@@ -56,7 +57,7 @@ const token = makeToken(signingKey(secret, process.env.JARVIS_PASSWORD_HASH, pro
 await send("Network.setCookie", { name: "jarvis_session", value: token, domain: u.hostname, path: "/" });
 await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: PHONE ? 3 : 1, mobile: PHONE });
 if (PHONE) await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: THEME }] });
+await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: THEME }, ...(flag("reduced-motion") ? [{ name: "prefers-reduced-motion", value: "reduce" }] : [])] });
 const loaded = new Promise((r) => listeners.push((d) => d.method === "Page.loadEventFired" && r()));
 await send("Page.navigate", { url: URL_ });
 await loaded; await sleep(2500); // hydration, fonts, the first fit
@@ -144,7 +145,7 @@ async function traced(fn) {
   return { moves, elapsed, render: union(render) / 1000, raster: union(rasters) / 1000, busy: union(tasks) / 1000 };
 }
 
-const out = { url: URL_, width: W, height: H, phone: PHONE, cpu: CPU, theme: THEME, runs: RUNS, scene, gestures: {} };
+const out = { url: URL_, width: W, height: H, phone: PHONE, cpu: CPU, theme: THEME, reducedMotion: flag("reduced-motion"), runs: RUNS, scene, gestures: {} };
 for (const [name, fn] of [["drag pan", dragPan], ["pinch zoom (ctrl+wheel)", wheelZoom], ["zoom buttons", buttonZoom]]) {
   const frames = [], long = []; let moves = 0;
   for (let r = 0; r < RUNS; r++) { await reset(); await start(); await fn(); await sleep(300); const m = await stop(); frames.push(...m.frames); long.push(...m.long); moves += m.moves; }
@@ -155,7 +156,7 @@ for (const [name, fn] of [["drag pan", dragPan], ["pinch zoom (ctrl+wheel)", whe
 }
 if (flag("json")) console.log(JSON.stringify(out, null, 2));
 else {
-  console.log(`${W}×${H}${PHONE ? " phone (touch)" : ""}, CPU ×${CPU}, ${THEME}; scene ${scene.elements} elements; ${RUNS} runs each`);
+  console.log(`${W}×${H}${PHONE ? " phone (touch)" : ""}, CPU ×${CPU}, ${THEME}${flag("reduced-motion") ? ", reduced motion" : ""}; scene ${scene.elements} elements; ${RUNS} runs each`);
   console.log("gesture                    frames  median  p95    max    >16.7ms  >20ms  >33ms  camera  long tasks (longest)  render/update  raster/update  main busy");
   for (const [k, v] of Object.entries(out.gestures)) console.log(`${k.padEnd(26)} ${String(v.frames).padStart(6)}  ${String(v.median).padStart(6)}  ${String(v.p95).padStart(5)}  ${String(v.max).padStart(5)}  ${String(v.over16 + "%").padStart(7)}  ${String(v.dropped + "%").padStart(5)}  ${String(v.over33 + "%").padStart(5)}  ${String(v.cameraUpdates).padStart(6)}  ${`${v.longTasks} (${v.longestTask} ms)`.padEnd(20)} ${String(v.renderPerUpdate ?? "-").padStart(9)} ms  ${String(v.rasterPerUpdate ?? "-").padStart(9)} ms  ${String(v.mainBusy ?? "-").padStart(6)}%`);
 }

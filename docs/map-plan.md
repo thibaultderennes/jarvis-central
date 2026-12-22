@@ -46,6 +46,8 @@ into the same data as the checklists. It is never the only way: the card list un
 | 6 | **A bottom sheet on phones**: the panel slides over the map instead of sitting under it | On a narrow screen the panel is a long scroll away |
 | 7 | **A snapshot to share**: export the colony as an image, with a demo mode that swaps private names | Feeds the weekly recap and the public demo |
 | 8 | **Screen-reader pass with a real reader**, and a contrast check of the scene palette in all four seasons, day and night | Keyboard and announcements are built but untested with assistive tech |
+| 9 | **Cheaper scene motion**: animate fewer things when zoomed out or after a minute without input, or move the moving parts to their own layer | The scene's own motion repaints all of it every frame: 55–84% of a phone's main thread in "Frames on a phone" |
+| 10 | **A cheaper detail threshold**: switch zoomed-out detail with fewer elements, or with `content-visibility` per settlement | Crossing it costs about 230 ms on a phone profile, a visible stall on the zoom buttons |
 
 ## Later
 - More than nine projects: a second ring of land, or continents per group, and a canvas renderer if the scene grows
@@ -115,6 +117,41 @@ without slowdown is the comparison. Numbers are from a local production build of
   That is what the pan buttons below are for.
 
 Decision: move the scene as one picture during gestures (next item), then measure again with the same script.
+
+### After: the scene moves as one picture
+`ColonyStage.tsx` now draws a gesture in two ways. While you drag, pinch (ctrl + wheel) or the camera glides, it moves
+and scales the picture it last drew with a CSS transform and holds the scene's own motion; it sets the `viewBox` once
+when the gesture ends (pointer up or cancel, 150 ms after the last wheel step, the end of a glide). The SVG draws past
+its edges (`overflow: visible`, clipped by the view) so a drag shows no blank border. Keyboard steps and the zoom
+buttons still redraw at once: one step is one redraw.
+
+Measuring it turned up a second cost the first table hides: the scene's own motion (smoke, walkers, water, the
+windmill) repaints and re-layerizes the whole SVG every frame, gesture or not. With motion on, most of the 28–46 ms per
+camera update was that, not the camera. So the table below is a fresh pair, before and after on the same machine
+minutes apart, with motion on and with reduced motion (motion off, so only the camera's own cost is left).
+
+| 375 px phone, CPU ×4 | p95 before → after | Over 20 ms | Over 33 ms | Render work per update | Main thread busy |
+|---|---|---|---|---|---|
+| Drag pan | 20.1 → 20.8 ms | 5.1% → 5.2% | 2.3% → 2.4% | 27.6 → 14.2 ms | 55% → 45% |
+| Pinch zoom | 33.7 → 18.5 ms | 21% → 3.0% | 5.3% → 1.5% | 44 → 11.3 ms | 84% → 25% |
+| Zoom buttons | 36.4 → 25.3 ms | 11% → 8.3% | 5.7% → 2.9% | 233 → 232 ms | 76% → 78% |
+| Drag pan, reduced motion | 18.6 → 18.2 ms | 3.6% → 2.2% | 2.1% → 0.1% | 9.0 → 3.6 ms | 29% → 13% |
+| Pinch zoom, reduced motion | 19.2 → 18.0 ms | 4.5% → 2.1% | 1.6% → 0.2% | 9.6 → 5.2 ms | 23% → 13% |
+
+| 1280 px desktop, CPU ×1 | p95 before → after | Over 20 ms | Over 33 ms | Render work per update | Main thread busy |
+|---|---|---|---|---|---|
+| Drag pan | 18.0 → 18.3 ms | 3.1% → 0.2% | 2.3% → 0.1% | 7.6 → 3.4 ms | 22% → 12% |
+| Pinch zoom | 27.1 → 18.3 ms | 23% → 0.6% | 4.1% → 0.2% | 13.3 → 3.0 ms | 31% → 8% |
+| Zoom buttons | 22.9 → 25.6 ms | 6.5% → 7.9% | 3.0% → 3.4% | 70 → 91 ms | 25% → 30% |
+
+Pinch is now within the bar on the phone profile (95th percentile 18.5 ms, 3% of frames over 20 ms) and the camera's own
+cost per step is roughly halved. A drag with motion on is not faster by the frame clock: holding the motion at the start
+of a drag restyles every animated element once, and the drag in this test is short (under a second), so that one hitch
+weighs as much as the savings. The zoom buttons are unchanged by design: each tap redraws once, and a tap that crosses
+the zoomed-out detail threshold (`data-far`) still costs about 230 ms on the phone profile.
+
+Left for a later round (added to "Next"): the always-on scene motion costs most of a phone's main thread even when
+nothing moves, and the detail threshold restyles thousands of elements at once.
 
 ## The review loop
 Every round of map work ends with the same pass, and its findings go into "Next":

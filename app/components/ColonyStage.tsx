@@ -91,42 +91,71 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
   }, [villages]);
   const svg = () => wrap.current?.querySelector<SVGSVGElement>("svg.colony") || null;
 
+  // The camera draws in two ways. apply() sets the SVG's viewBox: the browser restyles, lays out and repaints all of the
+  // scene's thousands of elements, and the detail level (--bz, data-far) restyles them again. During a gesture (a drag,
+  // a pinch, a glide) draw() instead moves and scales the last drawn picture with a CSS transform, which the compositor
+  // handles without touching the elements; apply() runs once when the gesture ends. Measured in docs/map-plan.md
+  // ("Frames on a phone").
+  const stillRef = useRef(false), shown = useRef<Cam | null>(null), queued = useRef(0), settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The SVG's own size, without any preview transform (getBoundingClientRect would include it). */
+  const size = () => { const s = svg(); return s ? { width: s.clientWidth, height: s.clientHeight } : { width: 0, height: 0 }; };
   const apply = useCallback(() => {
     const s = svg(); if (!s) return;
-    const r = s.getBoundingClientRect(); if (!r.width) return;
+    cancelAnimationFrame(queued.current); queued.current = 0;
+    const r = size(); if (!r.width) return;
     const c = cam.current, h = c.w * r.height / r.width;
     s.setAttribute("viewBox", `${c.cx - c.w / 2} ${c.cy - h / 2} ${c.w} ${h}`);
+    s.style.transform = "";
+    shown.current = { ...c };
+    if (wrap.current?.hasAttribute("data-moving")) { wrap.current.removeAttribute("data-moving"); if (!stillRef.current) s.unpauseAnimations(); }
     const far = c.w / view.w > 0.72, el = wrap.current; if (el && el.hasAttribute("data-far") !== far) el.toggleAttribute("data-far", far);
     s.style.setProperty("--bz", String(Math.min(1.5, Math.max(0.45, c.w / r.width))));
   }, [view.w]);
-  const fitW = useCallback(() => { const r = svg()?.getBoundingClientRect(); return r && r.width ? Math.max(view.w, view.h * r.width / r.height) : view.w; }, [view]);
+  const draw = useCallback(() => {
+    const s = svg(), c0 = shown.current, r = size(); if (!s || !c0 || !r.width) return apply();
+    // The scene's own motion (smoke, walkers, water) repaints the whole picture every frame: hold it while it moves.
+    if (!wrap.current?.hasAttribute("data-moving")) { wrap.current?.setAttribute("data-moving", ""); s.pauseAnimations(); }
+    const c = cam.current, k = r.width / c.w, ratio = r.height / r.width;
+    const tx = k * (c0.cx - c0.w / 2 - (c.cx - c.w / 2)), ty = k * (c0.cy - (c0.w * ratio) / 2 - (c.cy - (c.w * ratio) / 2));
+    s.style.transform = `translate(${tx}px, ${ty}px) scale(${c0.w / c.w})`;
+  }, [apply]);
+  /** Show the camera now as a moved picture (at most once a frame); `settleMs` commits after that long without a change. */
+  const preview = useCallback((settleMs = 0) => {
+    if (!queued.current) queued.current = requestAnimationFrame(() => { queued.current = 0; draw(); });
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = settleMs ? setTimeout(() => { settle.current = null; apply(); }, settleMs) : null;
+  }, [draw, apply]);
+  const fitW = useCallback(() => { const r = size(); return r.width ? Math.max(view.w, view.h * r.width / r.height) : view.w; }, [view]);
   const fly = useCallback((to: Cam) => {
     cancelAnimationFrame(raf.current);
     const from = { ...cam.current }, t0 = performance.now(), ms = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 320;
     // A hidden tab gets no animation frames: land at once so the view is right when it comes back.
     if (!ms || document.hidden) { cam.current = to; apply(); return; }
+    // The glide moves the picture; the scene is drawn again once, where it lands.
     const tick = (now: number) => {
-      const k = ms ? Math.min(1, (now - t0) / ms) : 1, e = 1 - (1 - k) ** 3;
+      const k = Math.min(1, (now - t0) / ms), e = 1 - (1 - k) ** 3;
       cam.current = { cx: from.cx + (to.cx - from.cx) * e, cy: from.cy + (to.cy - from.cy) * e, w: from.w + (to.w - from.w) * e };
-      apply(); if (k < 1) raf.current = requestAnimationFrame(tick);
+      if (k < 1) { draw(); raf.current = requestAnimationFrame(tick); } else apply();
     };
     raf.current = requestAnimationFrame(tick);
-  }, [apply]);
+  }, [apply, draw]);
   // Home view: frame the settlements, not the empty land around them.
   const fit = useCallback(() => {
-    const r = svg()?.getBoundingClientRect(), gs = [...(wrap.current?.querySelectorAll<SVGGElement>("[data-vil]") || [])];
-    if (!r || !r.width || !gs.length) return fly({ cx: view.x + view.w / 2, cy: view.y + view.h / 2, w: fitW() });
+    const r = size(), gs = [...(wrap.current?.querySelectorAll<SVGGElement>("[data-vil]") || [])];
+    if (!r.width || !gs.length) return fly({ cx: view.x + view.w / 2, cy: view.y + view.h / 2, w: fitW() });
     const xs = gs.map((g) => Number(g.dataset.cx)), ys = gs.map((g) => Number(g.dataset.cy));
     const x0 = Math.min(...xs) - 225, x1 = Math.max(...xs) + 225, y0 = Math.min(...ys) - 180, y1 = Math.max(...ys) + 130;
     fly({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: Math.min(fitW(), Math.max(x1 - x0, (y1 - y0) * r.width / r.height)) });
   }, [fly, fitW, view]);
-  const zoom = useCallback((f: number, px = 0.5, py = 0.5) => {
-    const s = svg(); if (!s) return;
-    const r = s.getBoundingClientRect(), c = cam.current, h = c.w * r.height / r.width, max = fitW() * 1.05;
+  /** Zoom by `f` around a point of the view (0–1). `live`: part of a gesture (wheel, pinch), drawn as a preview. */
+  const zoom = useCallback((f: number, px = 0.5, py = 0.5, live = false) => {
+    const r = size(); if (!r.width) return;
+    const c = cam.current, h = c.w * r.height / r.width, max = fitW() * 1.05;
     const w = Math.min(max, Math.max(view.w * 0.16, c.w * f)), nh = w * r.height / r.width;
     const wx = c.cx - c.w / 2 + px * c.w, wy = c.cy - h / 2 + py * h;
-    cam.current = { cx: wx - (px - 0.5) * w, cy: wy - (py - 0.5) * nh, w }; apply();
-  }, [apply, fitW, view]);
+    cam.current = { cx: wx - (px - 0.5) * w, cy: wy - (py - 0.5) * nh, w };
+    if (live) preview(150); else apply();
+  }, [apply, preview, fitW, view]);
   const select = useCallback((id: string | null, p: string | null = null, move = true) => {
     setSel(id); setPart(p); setItem(null); setErr(null);
     const v = villages.find((x) => x.id === id); setSay(v ? `Selected ${v.name}: ${v.status.text}. ${v.stats.open} open, ${v.stats.overdue} overdue.` : "Whole map.");
@@ -137,7 +166,7 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
   useEffect(() => { fit(); const on = () => apply(); window.addEventListener("resize", on); return () => window.removeEventListener("resize", on); }, [fit, apply]);
   useEffect(() => { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setStill(true); }, []);
   useEffect(() => { const h = new Date().getHours(); setNight(set.light === "night" || (set.light === "auto" && (h < 7 || h >= 19))); }, [set.light]);
-  useEffect(() => { const s = svg(); if (!s) return; if (still) s.pauseAnimations(); else s.unpauseAnimations(); }, [still]);
+  useEffect(() => { stillRef.current = still; const s = svg(); if (!s) return; if (still) s.pauseAnimations(); else s.unpauseAnimations(); }, [still]);
   useEffect(() => {
     wrap.current?.querySelectorAll(".vil.sel, .ib.sel").forEach((e) => e.classList.remove("sel"));
     if (!sel) return;
@@ -149,7 +178,7 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
   // Pinch and ctrl/cmd + wheel zoom at the cursor; a plain wheel keeps scrolling the page.
   useEffect(() => {
     const el = wrap.current; if (!el) return;
-    const on = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = el.getBoundingClientRect(); zoom(Math.exp(e.deltaY * 0.01), (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); };
+    const on = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = el.getBoundingClientRect(); zoom(Math.exp(e.deltaY * 0.01), (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, true); };
     el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on);
   }, [zoom]);
 
@@ -165,12 +194,14 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
       if (!d.moved && Math.hypot(dx, dy) < 5) return;
       if (!d.moved) { d.moved = true; cancelAnimationFrame(raf.current); (e.currentTarget as Element).setPointerCapture(e.pointerId); setTip(null); }
-      const k = cam.current.w / r.width; cam.current = { ...cam.current, cx: cam.current.cx - dx * k, cy: cam.current.cy - dy * k }; d.x = e.clientX; d.y = e.clientY; apply(); return;
+      const k = cam.current.w / r.width; cam.current = { ...cam.current, cx: cam.current.cx - dx * k, cy: cam.current.cy - dy * k }; d.x = e.clientX; d.y = e.clientY; preview(); return;
     }
     const text = (e.target as Element).closest?.("[data-tip]")?.getAttribute("data-tip");
     setTip(text ? { x: e.clientX - r.left, y: e.clientY - r.top, text } : null);
   };
-  const onUp = (e: React.PointerEvent) => { const d = drag.current; drag.current = null; if (d?.moved) return; setTip(null); pick(hit(e.target)); };
+  const onUp = (e: React.PointerEvent) => { const d = drag.current; drag.current = null; if (d?.moved) { apply(); return; } setTip(null); pick(hit(e.target)); };
+  // The browser took the gesture (a vertical swipe scrolls the page on a phone): end the drag where it got to.
+  const onCancel = () => { const d = drag.current; drag.current = null; if (d?.moved) apply(); };
   const onKey = (e: React.KeyboardEvent) => {
     const step = cam.current.w * 0.08, t = e.target as Element;
     if ((e.key === "Enter" || e.key === " ") && t.closest("[data-vil], [data-free]")) { e.preventDefault(); pick(hit(t)); return; }
@@ -232,7 +263,7 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
       </div>
       {past && <p className="cs-past">The colony as it stood on {today}, rebuilt from item dates. Due dates are today&apos;s, builds aren&apos;t replayed, and nothing can be changed here.</p>}
       <div className="cs-body">
-      <div ref={wrap} className="cs-view" tabIndex={0} aria-label="Colony map. Drag to move, pinch or use + and − to zoom, click a settlement to select it." onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => setTip(null)} onKeyDown={onKey}
+      <div ref={wrap} className="cs-view" tabIndex={0} aria-label="Colony map. Drag to move, pinch or use + and − to zoom, click a settlement to select it." onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={() => setTip(null)} onKeyDown={onKey}
         onDoubleClick={(e) => { const h = hit(e.target); const g = h.vil ? wrap.current?.querySelector<SVGGElement>(`[data-vil="${CSS.escape(h.vil)}"]`) : null; if (g) fly({ cx: Number(g.dataset.cx), cy: Number(g.dataset.cy) + 10, w: view.w * 0.3 }); }}>
         {children}
         <div className="cs-mini" aria-label="Settlements" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
