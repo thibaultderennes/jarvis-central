@@ -16,6 +16,7 @@
 //   --reduced-motion                      prefers-reduced-motion: reduce (the scene's own motion stops)
 //   --runs 3                              repeat each gesture, report the pooled numbers
 //   --shot file.png                       save a screenshot after loading (and skip measuring with --no-measure)
+//   --targets                             list the map's controls smaller than 24 × 24 px (WCAG 2.5.8) and stop
 //   --json                                print the raw numbers as JSON
 // Chrome: $CHROME, else the usual macOS and Linux paths.
 import { spawn } from "node:child_process";
@@ -73,6 +74,22 @@ if (SHOT) {
   if (flag("no-measure")) process.exit(0);
 }
 
+if (flag("targets")) {
+  // Select the first settlement and open every fold, so the panel's controls are on screen too.
+  await evaluate(`(() => { document.querySelector(".cs-view").dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true })); return true; })()`);
+  await sleep(800);
+  await evaluate(`(() => { document.querySelectorAll(".cs details").forEach((d) => { d.open = true; }); return true; })()`);
+  await sleep(200);
+  // Every control of the map outside the scene itself; a link inside a sentence is exempt (WCAG 2.5.8 "inline").
+  const small = await evaluate(`(() => [...document.querySelectorAll(".cs :is(button, a, summary, select, input, label, [role=button], [tabindex='0'])")]
+    .filter((e) => !e.closest("svg.colony") && !e.closest("p") && e.getClientRects().length && getComputedStyle(e).visibility !== "hidden")
+    .map((e) => (e.matches("input") && e.closest("label")) || e) // a box inside its label: the label is the target
+    .filter((e, i, all) => all.indexOf(e) === i)
+    .map((e) => { const r = e.getBoundingClientRect(); return { what: (e.getAttribute("aria-label") || e.textContent || e.tagName).trim().slice(0, 40), w: Math.round(r.width), h: Math.round(r.height) }; })
+    .filter((x) => x.w < 24 || x.h < 24))()`);
+  console.log(small.length ? small.map((x) => `${x.w}×${x.h}  ${x.what}`).join("\n") : "Every map control is at least 24 × 24 px.");
+  process.exit(small.length ? 1 : 0);
+}
 const scene = await evaluate(`(() => { const s = document.querySelector("svg.colony"); return { elements: s.querySelectorAll("*").length, animations: s.querySelectorAll("animate, animateMotion").length + (s.getAnimations?.({ subtree: true })?.length || 0) }; })()`);
 await send("Emulation.setCPUThrottlingRate", { rate: CPU });
 // Frame recorder: every requestAnimationFrame delta, and long tasks (50 ms+), between start() and stop().

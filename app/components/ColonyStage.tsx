@@ -7,6 +7,8 @@ import { recordMapMetrics, setItemStatus, setMapChoice, triageOverdue } from "@/
 
 const LENS: [string, string][] = [["none", "Overview"], ["deadlines", "Deadlines"], ["activity", "Activity"], ["money", "Money"], ["security", "Security"], ["growth", "Growth"]];
 const LENS_PART: Record<string, string[]> = { deadlines: ["hall"], activity: ["hall"], money: ["bank"], security: ["police"], growth: ["shop", "homes"] };
+/** The pan buttons: a single-tap way to move the map for anyone who can't or won't drag (WCAG 2.5.7). */
+const PAN: [string, string, number, number][] = [["up", "↑", 0, -1], ["left", "←", -1, 0], ["right", "→", 1, 0], ["down", "↓", 0, 1]];
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 const KIND: Record<string, string> = { done: "Done on time", late: "Done late", review: "New review", audit: "New audit", pr: "Pull request waiting", failed: "Build stopped", building: "Build started" };
@@ -156,6 +158,11 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
     cam.current = { cx: wx - (px - 0.5) * w, cy: wy - (py - 0.5) * nh, w };
     if (live) preview(150); else apply();
   }, [apply, preview, fitW, view]);
+  /** Glide a third of the view in one direction: the pan buttons. */
+  const pan = useCallback((dx: number, dy: number) => {
+    const r = size(), c = cam.current; if (!r.width) return;
+    fly({ cx: c.cx + dx * c.w / 3, cy: c.cy + dy * (c.w * r.height / r.width) / 3, w: c.w });
+  }, [fly]);
   const select = useCallback((id: string | null, p: string | null = null, move = true) => {
     setSel(id); setPart(p); setItem(null); setErr(null);
     const v = villages.find((x) => x.id === id); setSay(v ? `Selected ${v.name}: ${v.status.text}. ${v.stats.open} open, ${v.stats.overdue} overdue.` : "Whole map.");
@@ -263,7 +270,7 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
       </div>
       {past && <p className="cs-past">The colony as it stood on {today}, rebuilt from item dates. Due dates are today&apos;s, builds aren&apos;t replayed, and nothing can be changed here.</p>}
       <div className="cs-body">
-      <div ref={wrap} className="cs-view" tabIndex={0} aria-label="Colony map. Drag to move, pinch or use + and − to zoom, click a settlement to select it." onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={() => setTip(null)} onKeyDown={onKey}
+      <div ref={wrap} className="cs-view" tabIndex={0} aria-label="Colony map. Drag or use the arrow keys or pan buttons to move, use + and − to zoom, click a settlement to select it." onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={() => setTip(null)} onKeyDown={onKey}
         onDoubleClick={(e) => { const h = hit(e.target); const g = h.vil ? wrap.current?.querySelector<SVGGElement>(`[data-vil="${CSS.escape(h.vil)}"]`) : null; if (g) fly({ cx: Number(g.dataset.cx), cy: Number(g.dataset.cy) + 10, w: view.w * 0.3 }); }}>
         {children}
         <div className="cs-mini" aria-label="Settlements" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
@@ -273,6 +280,9 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
           <button type="button" className="chip" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(1.3)}>−</button>
           <button type="button" className="chip" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(0.75)}>+</button>
           <button type="button" className="chip" title="Back to the whole colony (Esc)" onClick={() => { select(null); fit(); }}>Whole map</button>
+        </div>
+        <div className="cs-pan" role="group" aria-label="Pan the map" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          {PAN.map(([dir, arrow, dx, dy]) => <button key={dir} type="button" className={`chip pan-${dir}`} aria-label={`Pan ${dir}`} title={`Pan ${dir} (${arrow})`} onClick={() => pan(dx, dy)}>{arrow}</button>)}
         </div>
         {toast && <div className="cs-toast" role="status">{toast}</div>}
         {tip && <div className="cs-tip" style={{ left: tip.x, top: tip.y }}>{tip.text}</div>}
@@ -335,7 +345,7 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
           <div className="cs-info">
             <div className="cs-h"><b>Settlements</b></div>
             <ol className="cs-list">{villages.map((v, i) => <li key={v.id} data-c={v.color}><button type="button" onClick={() => select(v.id)}><span className="mono">{i + 1}</span><i className="dot" aria-hidden="true" /><b>{v.name}</b>{lens === "none" ? <span className={`t-${v.status.tone}`}>{v.status.text}</span> : <span className={`t-${v.lens[lens].tone}`}>{v.lens[lens].text}</span>}</button></li>)}</ol>
-            <p className="cs-d">Click a settlement or press its number. Drag to move, pinch to zoom, double-click to go close.</p>
+            <p className="cs-d">Click a settlement or press its number. Drag or use the arrows on the map to move, + and − to zoom, double-click to go close.</p>
           </div>
           {feed.length > 0 && <div className="cs-info">
             <div className="cs-h"><b>Lately</b></div>

@@ -29,11 +29,11 @@ into the same data as the checklists. It is never the only way: the card list un
 | Scene | Terrain (mountains, river, lake, forest), walled settlements, six buildings per project, crates for open items, fields, villagers, landmarks, seasons, weather, day and night |
 | Read | Banners, hover labels, the command panel, a minimap, lenses (deadlines, activity, money, security, growth), villager thoughts, a chronicle of the last 7 days |
 | Act | Click a crate: mark done, move the date, give to Claude. Record numbers for the market and homes. Free land opens Admin. The courier opens the inbox |
-| Navigate | Drag, zoom, double-click, "Whole map", "Next that needs you" (N), number keys, arrow keys |
+| Navigate | Drag, zoom, double-click, "Whole map", "Next that needs you" (N), number keys, arrow keys, pan buttons on the map (a third of the view per tap, WCAG 2.5.7) |
 | Time | A slider and replay over the last 8 weeks, rebuilt from item dates; a trend chart per settlement |
 | Claude | At the anvil while a build runs, at the gate with a note when a pull request waits, puzzled when a build stopped |
 | Yours | Shipments: weeks with on-time work unlock a landmark, a square and banners per settlement. Pin up to three settlements side by side. Settings: calm map, chime, hemisphere, light |
-| Access | Keyboard order (settlements first, then the selected one's buildings), spoken selection, visible focus, the list twin, detail culling when zoomed out |
+| Access | Keyboard order (settlements first, then the selected one's buildings), spoken selection, visible focus, the list twin, detail culling when zoomed out, every map control at least 24 × 24 px (WCAG 2.5.8; on-map buttons 32 px; `map-frames.mjs --targets` checks it) |
 
 ## Next
 | # | What | Why |

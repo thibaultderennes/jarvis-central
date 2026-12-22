@@ -307,3 +307,17 @@
 .cs-zoom { position: absolute; z-index: 2; right: 12px; bottom: 12px; display: flex; gap: 4px; cursor: default; } .cs-zoom .chip { background: var(--surface); min-width: 28px; }
 @media (max-width: 760px) { .cs-view .cs-mini { display: none; } }
 .cs-panel .cs-log { position: static; width: auto; display: flex; } .cs-panel .cs-log li { animation: none; background: none; }
+
+/* Pan buttons (WCAG 2.5.7: a single-pointer way to move the map) and a 24 px minimum target for every map control
+   (WCAG 2.5.8). Map buttons are 32 px; text buttons in the panel are at least 24 px tall. */
+.cs-pan { position: absolute; z-index: 2; left: 12px; bottom: 12px; display: grid; grid-template-columns: repeat(3, 32px); grid-template-rows: repeat(3, 32px); cursor: default; }
+.cs-pan .chip { display: grid; place-items: center; padding: 0; min-width: 32px; min-height: 32px; background: var(--surface); font-size: 14px; line-height: 1; }
+.cs-pan .pan-up { grid-area: 1 / 2; } .cs-pan .pan-left { grid-area: 2 / 1; } .cs-pan .pan-right { grid-area: 2 / 3; } .cs-pan .pan-down { grid-area: 3 / 2; }
+.cs-zoom .chip { min-width: 32px; min-height: 32px; }
+.cs-view .cs-mini .mm { width: 24px; height: 24px; margin: -12px 0 0 -12px; transform: none; border: 0; border-radius: 4px; background: none; box-shadow: none; }
+.cs-view .cs-mini .mm::before { content: ""; position: absolute; inset: 4px; border-radius: 4px; transform: rotate(45deg); border: 2px solid var(--surface); background: var(--pc, var(--ink-3)); }
+.cs-view .cs-mini .mm.t-bad::before { box-shadow: 0 0 0 2px var(--bad); } .cs-view .cs-mini .mm.t-warn::before { box-shadow: 0 0 0 2px var(--signal); } .cs-view .cs-mini .mm[aria-pressed="true"]::before { border-color: var(--ink); }
+.cs-view .cs-mini .mm:focus-visible { outline: 2px solid var(--signal); outline-offset: 0; }
+.cs :is(.cs-back, .cs-go, .cs-pin-n, .cs-list button, .cs-crates button, .cs-set-p label, .cs-slots select, .cs-acts input, .cs-acts select) { min-height: 24px; }
+.cs-back, .cs-pin-n, .cs .cs-go { display: inline-flex; align-items: center; } .cs-more summary { padding: var(--s-1) 0; }
+.cs-time input[type="range"] { min-height: 24px; }
