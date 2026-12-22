@@ -10,12 +10,15 @@ import { cleanMetrics, getMetrics, putMetrics } from "@/lib/metrics";
 import { cleanAnalysis } from "@/lib/analysis";
 import { today } from "@/lib/time";
 import { reviewProposals, settingSuggestions } from "@/lib/docsHub";
-import { cleanIds } from "@/lib/inbox";
+import { cleanIds, isMessageStatus, MESSAGE_STATUSES } from "@/lib/inbox";
+import { itemInputError, ITEM_STATUSES } from "@/lib/itemStatus";
 import { isAdviceStatus } from "@/lib/ledger";
 import { BODY_LIMIT, clientIp, readCapped } from "@/lib/request";
 import { agentMayReadKv, agentMayWriteKv, agentProjectDirOk, AGENT_KV_WRITABLE, parsePrUrl } from "@/lib/agentGuards";
 
 type Ctx = { params: Promise<{ path: string[] }> };
+/** Rows one `POST import` may carry (the body is also capped at BODY_LIMIT.agent). */
+const IMPORT_MAX = { projects: 500, items: 10_000, reviews: 2_000 } as const;
 const J = (v: unknown, status = 200) => NextResponse.json(v, { status });
 const bad = (msg: string, status = 400) => J({ error: msg }, status);
 /** A failure the caller can't fix: the detail goes to the host's logs, the answer is a fixed sentence. */
@@ -54,6 +57,8 @@ async function handle(req: NextRequest, ctx: Ctx) {
     case "POST items": {
       if (!b.project_id || !b.section || !b.title) return bad("project_id, section and title are required");
       if (b.due && !isDate(b.due)) return bad("due must be YYYY-MM-DD");
+      const why = itemInputError(b);
+      if (why) return bad(why);
       try { return J({ item: await D.addItem(b as never, "agent") }, 201); }
       catch (e) { if (e instanceof D.DuplicateError) return J({ error: e.message, duplicate: e.item }, 409); throw e; }
     }
@@ -66,7 +71,7 @@ async function handle(req: NextRequest, ctx: Ctx) {
     }
     case "PATCH items": {
       if (!b.project_id || !b.id) return bad("project_id and id are required");
-      if (b.status && !["todo", "doing", "done", "cancelled"].includes(b.status)) return bad("status must be todo, doing, done or cancelled");
+      if (b.status && !(ITEM_STATUSES as readonly string[]).includes(b.status)) return bad("status must be todo, doing, done or cancelled");
       if (b.build_status !== undefined && b.build_status !== null && !["working", "pr_open", "merged", "failed", "sent_back"].includes(b.build_status))
         return bad(b.build_status === "merge_requested" ? "merge_requested only from the owner's Approve & merge on the site" : "bad build_status", b.build_status === "merge_requested" ? 403 : 400);
       if (b.due && !isDate(b.due)) return bad("due must be YYYY-MM-DD");
@@ -157,7 +162,11 @@ async function handle(req: NextRequest, ctx: Ctx) {
         return J({ treated: b.treated, ids: await D.setTreated(ids, b.treated) });
       }
       if (!b.id) return bad("id required");
-      const msg = await D.patchMessage(b.id, b);
+      if (b.status !== undefined && b.status !== null && !isMessageStatus(b.status)) return bad(`status must be one of ${MESSAGE_STATUSES.join(", ")}`);
+      if (b.reply !== undefined && b.reply !== null && typeof b.reply !== "string") return bad("reply must be text");
+      if (b.meta !== undefined && b.meta !== null && (typeof b.meta !== "object" || Array.isArray(b.meta))) return bad("meta must be an object");
+      const msg = await D.patchMessage(b.id, { status: b.status, reply: b.reply, meta: b.meta, archived: typeof b.archived === "boolean" ? b.archived : undefined,
+        opened: b.opened === true, treated: b.treated === null || typeof b.treated === "boolean" ? b.treated : undefined });
       return msg ? J({ message: msg }) : bad("No such message", 404);
     }
     case "GET stats": {
@@ -342,9 +351,25 @@ async function handle(req: NextRequest, ctx: Ctx) {
       return J({ plan: await savePlan(b as never) }, 201);
     }
     case "POST import": {
+      // A migration from another install: bounded, and every row checked before anything is written.
+      const list = (k: string, max: number): unknown[] | string => {
+        const v = b[k];
+        if (v === undefined || v === null) return [];
+        if (!Array.isArray(v)) return `${k} must be a list`;
+        return v.length > max ? `at most ${max} ${k} per import` : v;
+      };
+      const projects = list("projects", IMPORT_MAX.projects), items = list("items", IMPORT_MAX.items), reviews = list("reviews", IMPORT_MAX.reviews);
+      for (const l of [projects, items, reviews]) if (typeof l === "string") return bad(l);
+      for (const [n, p] of (projects as Record<string, unknown>[]).entries()) {
+        if (!p || typeof p !== "object" || typeof p.id !== "string" || !p.id || p.id.length > 120) return bad(`projects[${n}]: id (at most 120 characters) required`);
+        if (!agentProjectDirOk(p.dir)) return bad(`projects[${n}]: dir must be an absolute path with no .. segment (or null)`);
+      }
+      for (const [n, it] of (items as Record<string, unknown>[]).entries()) { const why = itemInputError(it, { full: true }); if (why) return bad(`items[${n}]: ${why}`); }
+      for (const [n, r] of (reviews as Record<string, unknown>[]).entries())
+        if (!r || typeof r !== "object" || typeof r.type !== "string" || typeof r.title !== "string" || typeof r.body_md !== "string") return bad(`reviews[${n}]: type, title and body_md are required`);
       const counts = { projects: 0, items: 0, reviews: 0 };
-      for (const p of b.projects || []) { await D.upsertProject(p); counts.projects++; }
-      for (const it of b.items || []) {
+      for (const p of projects as D.Project[]) { await D.upsertProject(p); counts.projects++; }
+      for (const it of items as Record<string, any>[]) { // eslint-disable-line @typescript-eslint/no-explicit-any
         const { sql } = await import("@/lib/db");
         await sql()`insert into items (project_id, id, section, title, detail, status, due, owner, critical, sort, note, created_at, updated_at, done_at)
           values (${it.project_id}, ${it.id}, ${it.section}, ${it.title}, ${it.detail || ""}, ${it.status || "todo"}, ${it.due || null},
@@ -355,7 +380,7 @@ async function handle(req: NextRequest, ctx: Ctx) {
             note = excluded.note, updated_at = excluded.updated_at, done_at = excluded.done_at`;
         counts.items++;
       }
-      for (const r of b.reviews || []) { await D.upsertReview(r); counts.reviews++; }
+      for (const r of reviews as Parameters<typeof D.upsertReview>[0][]) { await D.upsertReview(r); counts.reviews++; }
       return J({ counts });
     }
   }
