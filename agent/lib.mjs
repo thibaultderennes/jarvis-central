@@ -68,8 +68,8 @@ export const WORKER_INTERVAL = Math.max(30, Number(CONFIG.worker?.interval_secon
 export const TZ = process.env.JARVIS_TZ || CONFIG.timezone || "UTC";
 export const PROJECTS_ROOT = CONFIG.projects_root;
 export const OWNER = CONFIG.owner_name || "the owner";
-/** Activity kinds written by machines (calendar feed polls and syncs), never by the owner: kept out of usage counts. */
-export const MACHINE_KINDS = new Set(["calendar_feed", "calendar_sync"]);
+/** Activity kinds written by machines (calendar feed polls and syncs, a project folder set with the agent token), never by the owner: kept out of usage counts. */
+export const MACHINE_KINDS = new Set(["calendar_feed", "calendar_sync", "project_dir"]);
 export const ENV_FILE = path.join(HOME, ".config", "jarvis", "env");
 export const LOG_DIR = process.platform === "darwin" ? path.join(HOME, "Library", "Logs", "jarvis") : path.join(HOME, ".local", "state", "jarvis", "logs");
 const CACHE_DIR = path.join(HOME, ".cache", "jarvis");

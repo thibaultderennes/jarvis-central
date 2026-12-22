@@ -332,7 +332,7 @@ All under `/api/agent/*`, header `Authorization: Bearer $JARVIS_AGENT_TOKEN`. JS
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/api/agent/projects` | | `[{project}]` |
-| PUT | `/api/agent/projects` | `{id, ...fields}` upsert | `{project}` |
+| PUT | `/api/agent/projects` | `{id, ...fields}` upsert (`dir`: an absolute path with no `..` segment, or null, else 400; a changed `dir` is logged to `activity` as `project_dir`; the worker uses a folder only when it is inside `projects_root`, `agent/projectdir.mjs`) | `{project}` |
 | GET | `/api/agent/items` | `?project=ID` (optional; all when absent) `&open=1` (todo/doing only) `&refine=pending` `&build=queue|working|pr_open|merge_requested|sent_back|…` | `[{item}]` |
 | POST | `/api/agent/items` | `{project_id, section, title, id?, detail?, due?, owner?, critical?, allow_duplicate?}` | `{item}` (id = slug of title if absent); 409 `{error, duplicate}` on an exact duplicate title |
 | GET | `/api/agent/duplicates` | `?project=ID` (optional) | `[[{item}, …]]` groups of exact duplicates, oldest first |

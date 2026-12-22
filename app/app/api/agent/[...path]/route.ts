@@ -13,7 +13,7 @@ import { reviewProposals, settingSuggestions } from "@/lib/docsHub";
 import { cleanIds } from "@/lib/inbox";
 import { isAdviceStatus } from "@/lib/ledger";
 import { BODY_LIMIT, clientIp, readCapped } from "@/lib/request";
-import { agentMayReadKv, agentMayWriteKv, AGENT_KV_WRITABLE, parsePrUrl } from "@/lib/agentGuards";
+import { agentMayReadKv, agentMayWriteKv, agentProjectDirOk, AGENT_KV_WRITABLE, parsePrUrl } from "@/lib/agentGuards";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 const J = (v: unknown, status = 200) => NextResponse.json(v, { status });
@@ -39,7 +39,16 @@ async function handle(req: NextRequest, ctx: Ctx) {
 
   switch (`${m} ${res}`) {
     case "GET projects": return J(await D.getProjects(sp.get("all") === "1"));
-    case "PUT projects": if (!b.id) return bad("id required"); return J({ project: await D.upsertProject(b as D.Project) });
+    case "PUT projects": {
+      if (!b.id) return bad("id required");
+      // The worker runs in this folder: an absolute path without `..` here, inside projects_root on the Mac (H 8.8).
+      if (!agentProjectDirOk(b.dir)) return bad("dir must be an absolute path with no .. segment (or null)");
+      const before = b.dir !== undefined ? await D.getProject(String(b.id)) : null;
+      const project = await D.upsertProject(b as D.Project);
+      if (b.dir !== undefined && (before?.dir || null) !== (project.dir || null))
+        await D.logActivity("project_dir", "/api/agent/projects", { project_id: project.id, from: before?.dir || null, to: project.dir || null, by: "agent" });
+      return J({ project });
+    }
 
     case "GET items": return J(await D.getItems({ project: sp.get("project") || undefined, open: sp.get("open") === "1", refine: sp.get("refine") || undefined, build: sp.get("build") || undefined }));
     case "POST items": {

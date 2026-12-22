@@ -7,7 +7,8 @@
 // The model proposes; a deterministic check makes sure the chosen day has room (items due that day + calendar).
 import fs from "node:fs";
 import path from "node:path";
-import { api, qs, CONFIG, todayTZ, addDays, parseModelJSON, JARVIS_ROOT } from "./lib.mjs";
+import { api, qs, CONFIG, todayTZ, addDays, parseModelJSON, JARVIS_ROOT, PROJECTS_ROOT } from "./lib.mjs";
+import { dirRefusal } from "./projectdir.mjs";
 import { runClaude } from "./claude.mjs";
 
 const DEFAULT_EST = 60; // minutes assumed for items without an estimate when measuring a day's load
@@ -68,7 +69,8 @@ async function refineOne(it, projects, log) {
   const deadline = (p.deadlines || []).filter((d) => d.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
   const days = Array.from({ length: 28 }, (_, i) => addDays(today, i)).map((d) => `${d} ${wd(d)}: ${load[d] || 0} min`).join("\n");
   const line = (i) => `- [${i.project_id}/${i.id}] ${i.title} | ${i.section} | due ${i.due || "—"} | ${i.estimate_minutes ? i.estimate_minutes + " min" : "no estimate"} | ${i.owner || "owner"}${i.critical ? " | critical" : ""}${i.status === "doing" ? " | in progress" : ""}`;
-  const dir = p.dir && fs.existsSync(p.dir) ? p.dir : JARVIS_ROOT;
+  // A folder outside projects_root is never a run's working directory (H 8.8): read from the Jarvis folder instead.
+  const dir = p.dir && fs.existsSync(p.dir) && !dirRefusal(p.dir, PROJECTS_ROOT) ? p.dir : JARVIS_ROOT;
 
   const comment = (it.refine_request || "").trim();
   const intro = comment
