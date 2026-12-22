@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { DEFAULT_MAIL_KINDS, HTML_BUDGET, mailKind, mailKinds, mailSubject, mdToHtml, inline, renderReportMail, reportStats, shouldMail, safeHref, withoutTop } from "../lib/reportMail.ts";
+import { cleanMailSettings, effectiveMailKinds, renderTestMail, DEFAULT_MAIL_KINDS, HTML_BUDGET, mailKind, mailKinds, mailSubject, mdToHtml, inline, renderReportMail, reportStats, shouldMail, safeHref, withoutTop } from "../lib/reportMail.ts";
 
 const ORIGIN = "https://jarvis.example.test";
 const fixture = (f) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8"));
@@ -114,4 +114,36 @@ test("withoutTop: the Top 3 section leaves the body (it has its own block), the 
   assert.equal(withoutTop("# R\n## Top 3\n- a\n### detail\n- b\n## Next\nkeep"), "# R\n## Next\nkeep");
   const m = render("mail-project-review.json");
   assert.equal((m.html.match(/Top 3 for this week/g) || []).length, 1, "shown once, in its own block");
+});
+
+test("effectiveMailKinds: the setting stored by setup wins, then JARVIS_MAIL_TYPES, then the defaults", () => {
+  assert.deepEqual([...effectiveMailKinds({ value: "security" }, "project")], ["security"]);
+  assert.equal(effectiveMailKinds({ value: "off" }, "project").size, 0);
+  assert.deepEqual([...effectiveMailKinds(null, "project")], ["project"]);
+  assert.deepEqual([...effectiveMailKinds(undefined, undefined)].sort(), [...DEFAULT_MAIL_KINDS].sort());
+  assert.deepEqual([...effectiveMailKinds({ value: 3 }, "recap")], ["recap"], "a malformed stored value is ignored");
+});
+
+test("cleanMailSettings: a 64-hex hash, known kinds, off or null; anything else refused", () => {
+  const h = "a".repeat(64);
+  assert.deepEqual(cleanMailSettings({ token_hash: h }), { token_hash: h });
+  assert.deepEqual(cleanMailSettings({ types: ["project", "security", "project"] }), { types: "project,security" });
+  assert.deepEqual(cleanMailSettings({ types: [] }), { types: "off" });
+  assert.deepEqual(cleanMailSettings({ types: "off" }), { types: "off" });
+  assert.deepEqual(cleanMailSettings({ types: null }), { types: null });
+  for (const b of [{}, { token_hash: "A".repeat(64) }, { token_hash: "a".repeat(63) }, { token_hash: 1 }, { types: ["nonsense"] }, { types: "project" }, { types: [1] }])
+    assert.ok("error" in cleanMailSettings(b), JSON.stringify(b));
+  assert.match(cleanMailSettings({ types: ["project", "nope"] }).error, /Unknown report kinds: nope/);
+});
+
+test("renderTestMail: the newest report marked [Test], or a short note when the site has none", () => {
+  const { review, project } = fixture("mail-audit.json");
+  const m = renderTestMail(review, { origin: ORIGIN, project });
+  assert.match(m.subject, /^\[Test\] /);
+  assert.equal(m.id, review.id);
+  const none = renderTestMail(null, { origin: ORIGIN });
+  assert.equal(none.id, "test");
+  assert.match(none.subject, /^\[Test\] /);
+  assert.match(none.text, /no report on your Jarvis Central yet/);
+  assert.ok(none.html.includes(ORIGIN));
 });

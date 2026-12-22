@@ -415,6 +415,11 @@ export async function markMailed(ids: string[]): Promise<string[]> {
   const rows = await sql()`update reviews set mailed_at = now() where id = any(${ids}::uuid[]) and mailed_at is null returning id`;
   return rows.map((r) => String(r.id));
 }
+/** The newest reports, newest first (the test email of GET /api/mail/test picks the first of a mailed kind). */
+export async function newestReports(limit = 50): Promise<Review[]> {
+  const rows = await sql()`select * from reviews order by created_at desc limit ${Math.min(limit, 200)}`;
+  return rows.map(normReview);
+}
 export class AlreadyPushedError extends Error { constructor(public existing: string) { super(`Already on the checklist as "${existing}"`); } }
 /**
  * Push one task a review proposed to the checklist. The proposal is re-read from the stored review (never taken from
@@ -590,6 +595,10 @@ export async function settleSetting(review_id: string, key: string, out: { state
 export async function kvGet<T = unknown>(key: string): Promise<{ value: T; updated_at: string } | null> {
   const rows = await sql()`select value, updated_at from kv where key = ${key}`;
   return rows[0] ? { value: rows[0].value as T, updated_at: ts(rows[0].updated_at)! } : null;
+}
+export async function kvDelete(key: string) {
+  if (key.startsWith("session.")) throw new Error("session keys are not deleted through kvDelete");
+  await sql()`delete from kv where key = ${key}`;
 }
 export async function kvSet(key: string, value: unknown) {
   // The session epoch only ever goes up, through bumpSessionEpoch (lib/sessionEpoch.ts): never a plain write.

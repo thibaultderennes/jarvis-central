@@ -48,7 +48,9 @@ if (URL_) {
   } else warn("no google/Code.gs: skipped the calendar-token scope check", "run it again after `cd app && node scripts/setup.mjs apps-script`");
 
   const m1 = await get("/api/mail/reports?since=2000-01-01T00:00:00Z");
-  m1.status === 401 ? pass("report-mail API refuses requests without a token") : fail(`report-mail API without a token returned ${m1.status}`, "app/app/api/mail/[...path]/route.ts must check JARVIS_MAIL_TOKEN");
+  m1.status === 401 ? pass("report-mail API refuses requests without a token") : fail(`report-mail API without a token returned ${m1.status}`, "app/app/api/mail/[...path]/route.ts must check the mail token");
+  const m2 = await get("/api/mail/test", { Authorization: "Bearer " + "0".repeat(64) });
+  m2.status === 401 ? pass("report-mail API refuses a wrong token") : fail(`report-mail API with a wrong token returned ${m2.status}`, "app/app/api/mail/[...path]/route.ts must compare the token's hash with kv mail.token_hash");
   // the mail token (in google/Mail.gs, if generated) must open neither the agent API nor the calendar API
   let mailTok = null;
   try { mailTok = fs.readFileSync(path.join(JARVIS_ROOT, "google", "Mail.gs"), "utf8").match(/const MAIL_TOKEN = "([a-f0-9]{32,})"/)?.[1] || null; } catch {}
@@ -56,11 +58,11 @@ if (URL_) {
     const x = await get("/api/agent/projects", { Authorization: `Bearer ${mailTok}` });
     const y = await get("/api/cal/plan", { Authorization: `Bearer ${mailTok}` });
     x.status === 401 && y.status === 401 ? pass("the mail token can't read the agent or calendar API")
-      : fail(`the mail token opened the agent (${x.status}) or calendar (${y.status}) API`, "JARVIS_MAIL_TOKEN must differ from JARVIS_AGENT_TOKEN and JARVIS_CAL_TOKEN: `cd app && node scripts/setup.mjs mail`");
+      : fail(`the mail token opened the agent (${x.status}) or calendar (${y.status}) API`, "the mail token must differ from the agent and calendar tokens: `cd app && node scripts/setup.mjs mail`");
   }
   if (calTok) {
     const z = await get("/api/mail/reports?since=2000-01-01T00:00:00Z", { Authorization: `Bearer ${calTok}` });
-    z.status === 401 ? pass("the calendar token can't read report emails") : fail(`the calendar token opened /api/mail/reports (${z.status})`, "JARVIS_CAL_TOKEN and JARVIS_MAIL_TOKEN must be different values");
+    z.status === 401 ? pass("the calendar token can't read report emails") : fail(`the calendar token opened /api/mail/reports (${z.status})`, "the calendar and mail tokens must be different values: `cd app && node scripts/setup.mjs mail`");
   }
 
   // usage tracking endpoint: writes only with the owner's session (an empty batch, so nothing is stored either way)

@@ -85,11 +85,12 @@ Redeploy after changing any env var.
 
 ## Phase 6b — Report emails (optional)
 Ask if they want each new report (project reviews, the recap, audits, screenings…) emailed to them as it comes in.
-If yes, from `app/`: `node scripts/setup.mjs mail` sets `JARVIS_MAIL_TOKEN` (and `JARVIS_MAIL_TYPES` when
-`mail.types` is in the config) on Vercel and copies a filled-in script (`google/Mail.gs`, gitignored). Redeploy. The
-owner opens their Apps Script project (the calendar one, or a new one at script.google.com), adds a file named
-**Mail** (+ → Script), pastes, runs `installReports` and allows Gmail. Emails go from their Google account to the
-same address (or to `mail.to`); only reports that arrive after `installReports` are sent. `stopReports` turns them off.
+If yes, from `app/`: `node scripts/setup.mjs mail`. No Vercel step and no redeploy: it registers a new token's hash
+(and `mail.types`) with the site through the agent API, writes a filled-in script (`google/Mail.gs`, gitignored),
+copies it to the clipboard and opens a **new** Apps Script project (keep it separate from the calendar one). The owner
+then: (1) selects everything in Code.gs, pastes, saves; (2) runs `installReports` and allows Gmail; (3) sees a
+`[Test]` email arrive (the newest report). Emails go from their Google account to the same address (or to `mail.to`);
+only reports that arrive after `installReports` are sent. `testReports` resends the test, `stopReports` turns them off.
 
 ## Phase 7 — Claude integration
 `node agent/install-skill.mjs` installs the `jarvis` skill and prints a short block for `~/.claude/CLAUDE.md`.

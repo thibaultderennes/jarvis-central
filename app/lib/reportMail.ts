@@ -30,14 +30,55 @@ export const DEFAULT_MAIL_KINDS: MailKind[] = MAIL_KINDS.filter((k) => k.on).map
 const isMailKind = (v: string): v is MailKind => MAIL_KINDS.some((k) => k.id === v);
 
 /**
- * The kinds to mail, from JARVIS_MAIL_TYPES (written by `setup.mjs mail` from `mail.reports` and `mail.types`):
- * unset or empty = the defaults, "off" = none, else a comma list (unknown names are ignored).
+ * The kinds to mail, from a setting string (kv `mail.types` sent by `setup.mjs mail` from `mail.reports` and
+ * `mail.types`, or the JARVIS_MAIL_TYPES env var): unset or empty = the defaults, "off" = none, else a comma list
+ * (unknown names are ignored).
  */
 export function mailKinds(env: string | undefined | null): Set<MailKind> {
   const v = String(env ?? "").trim().toLowerCase();
   if (!v) return new Set(DEFAULT_MAIL_KINDS);
   if (v === "off" || v === "none" || v === "false") return new Set();
   return new Set(v.split(",").map((s) => s.trim()).filter(isMailKind));
+}
+
+/**
+ * Report-email settings kept in the database (kv), so turning emails on needs no host env var and no redeploy:
+ * `setup.mjs mail` sends them with the agent token through `PUT /api/agent/mail`.
+ * - `mail.token_hash`: {hash, at}, the SHA-256 of the Apps Script's token. Never readable with the agent token
+ *   (lib/agentGuards.ts `agentMayReadKv`); registering a new one replaces it, so the old token stops working.
+ * - `mail.types`: {value}, the same format as JARVIS_MAIL_TYPES ("off" or a comma list), from `mail.reports` / `mail.types`.
+ */
+export const MAIL_TOKEN_HASH_KEY = "mail.token_hash";
+export const MAIL_TYPES_KEY = "mail.types";
+
+/** Which setting decides the kinds: the one `setup.mjs` stored on the site, else JARVIS_MAIL_TYPES, else the defaults. */
+export function effectiveMailKinds(stored: unknown, env: string | undefined | null): Set<MailKind> {
+  const v = stored && typeof stored === "object" && typeof (stored as { value?: unknown }).value === "string" ? (stored as { value: string }).value : null;
+  return mailKinds(v ?? env);
+}
+
+/**
+ * The body of `PUT /api/agent/mail`, checked. `token_hash`: 64 lower-case hex (the SHA-256 of a new token).
+ * `types`: "off", a list of kinds (unknown names refused), or null to clear it (back to JARVIS_MAIL_TYPES / the defaults).
+ * Either may be left out. Returns the error to answer with, or what to store.
+ */
+export function cleanMailSettings(b: Record<string, unknown>): { error: string } | { token_hash?: string; types?: string | null } {
+  const out: { token_hash?: string; types?: string | null } = {};
+  if (b.token_hash !== undefined) {
+    if (typeof b.token_hash !== "string" || !/^[a-f0-9]{64}$/.test(b.token_hash)) return { error: "token_hash must be the SHA-256 of the token, 64 lower-case hex characters" };
+    out.token_hash = b.token_hash;
+  }
+  if (b.types !== undefined) {
+    if (b.types === null) out.types = null;
+    else if (b.types === "off") out.types = "off";
+    else if (Array.isArray(b.types) && b.types.every((t) => typeof t === "string")) {
+      const unknown = (b.types as string[]).filter((t) => !isMailKind(t));
+      if (unknown.length) return { error: `Unknown report kinds: ${unknown.join(", ")}. Known: ${MAIL_KINDS.map((k) => k.id).join(", ")}` };
+      out.types = b.types.length ? [...new Set(b.types as string[])].join(",") : "off";
+    } else return { error: "types must be \"off\", a list of report kinds, or null" };
+  }
+  if (out.token_hash === undefined && out.types === undefined) return { error: "Send token_hash, types or both" };
+  return out;
 }
 
 /** The minimum a report row needs (lib/data.ts `Review` fits). */
@@ -451,4 +492,19 @@ export function renderReportMail(r: MailReview, ctx: MailContext): RenderedMail 
   if (html.length > HTML_BUDGET) html = buildHtml(r, ctx, { tabs: false, bodyMax: Infinity });
   if (html.length > HTML_BUDGET) html = buildHtml(r, ctx, { tabs: false, bodyMax: 30_000 });
   return { id: r.id, subject: mailSubject(r, ctx.project), html, text: buildText(r, ctx), url: reportUrl(r, ctx.origin) };
+}
+
+/**
+ * The test email `installReports` and `testReports` send (GET /api/mail/test): the newest report, subject marked
+ * "[Test]", never marked as emailed. With no report on the site yet, a short note that proves Gmail works.
+ */
+export function renderTestMail(r: MailReview | null, ctx: MailContext): RenderedMail {
+  if (r) { const m = renderReportMail(r, ctx); return { ...m, subject: clip(`[Test] ${m.subject}`, 160) }; }
+  const site = ctx.origin;
+  const lines = ["Report emails are on.", "There is no report on your Jarvis Central yet. The first one arrives here within 15 minutes of reaching the site."];
+  const html = `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:${C.ground};font-family:${FONT};color:${C.ink}">`
+    + `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:640px;background:${C.surface};border:1px solid ${C.line};border-radius:8px"><tr><td style="padding:24px">`
+    + `<p style="margin:0 0 12px;font-size:16px;font-weight:600">${esc(lines[0])}</p><p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:${C.ink2}">${esc(lines[1])}</p>`
+    + `${button(site, "Open Jarvis Central", true)}</td></tr></table></body></html>`;
+  return { id: "test", subject: "[Test] Jarvis Central · Report emails are on", html, text: [...lines, "", `Open Jarvis Central: ${site}`].join("\n"), url: site };
 }
