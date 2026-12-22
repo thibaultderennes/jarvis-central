@@ -44,6 +44,9 @@ test("kv: the agent writes only its own keys, never session or sign-in state", (
     assert.equal(agentMayWriteKv(k), false, String(k));
   assert.equal(agentMayReadKv("session.epoch"), false);
   assert.equal(agentMayReadKv("auth.x"), false);
+  // The report-mail token's hash: replaced through PUT /api/agent/mail, never read back, never written through PUT kv.
+  for (const k of ["mail.token_hash", "Mail.token_hash", "mail.token"]) { assert.equal(agentMayReadKv(k), false, k); assert.equal(agentMayWriteKv(k), false, k); }
+  assert.equal(agentMayWriteKv("mail.types"), false);
   for (const k of ["planner.settings", "projects.ignored", "projects.rescan", "projects.setup"]) assert.ok(agentMayReadKv(k), k);
 });
 

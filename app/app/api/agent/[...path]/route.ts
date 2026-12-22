@@ -14,6 +14,7 @@ import { cleanIds } from "@/lib/inbox";
 import { isAdviceStatus } from "@/lib/ledger";
 import { BODY_LIMIT, clientIp, readCapped } from "@/lib/request";
 import { agentMayReadKv, agentMayWriteKv, AGENT_KV_WRITABLE, parsePrUrl } from "@/lib/agentGuards";
+import { cleanMailSettings, effectiveMailKinds, MAIL_TOKEN_HASH_KEY, MAIL_TYPES_KEY } from "@/lib/reportMail";
 
 type Ctx = { params: Promise<{ path: string[] }> };
 const J = (v: unknown, status = 200) => NextResponse.json(v, { status });
@@ -323,6 +324,18 @@ async function handle(req: NextRequest, ctx: Ctx) {
       // Allow-list: session and sign-in state (session.epoch) change only through the signed-in site.
       if (!agentMayWriteKv(b.key)) return bad(`The agent token may write only these kv keys: ${AGENT_KV_WRITABLE.join(", ")}`, 403);
       await D.kvSet(b.key, b.value ?? null); return J({ ok: true });
+    }
+    case "PUT mail": {
+      // Report emails (app/scripts/setup.mjs mail): store the SHA-256 of the Apps Script's new token (replacing the
+      // old one, which stops working) and which report kinds are mailed. Write-only: the hash is never sent back, and
+      // GET kv refuses mail.token_hash.
+      const c = cleanMailSettings(b);
+      if ("error" in c) return bad(c.error);
+      if (c.token_hash !== undefined) await D.kvSet(MAIL_TOKEN_HASH_KEY, { hash: c.token_hash, at: new Date().toISOString() });
+      if (c.types === null) await D.kvDelete(MAIL_TYPES_KEY);
+      else if (c.types !== undefined) await D.kvSet(MAIL_TYPES_KEY, { value: c.types });
+      const kinds = effectiveMailKinds(c.types === undefined ? (await D.kvGet(MAIL_TYPES_KEY))?.value : c.types === null ? null : { value: c.types }, process.env.JARVIS_MAIL_TYPES);
+      return J({ ok: true, token: c.token_hash !== undefined, types: [...kinds] });
     }
     case "GET plan": {
       const w = sp.get("week"); if (!isDate(w)) return bad("week (YYYY-MM-DD, a Monday) required");

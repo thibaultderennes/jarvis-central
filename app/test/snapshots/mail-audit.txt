@@ -1,0 +1,50 @@
+Example API · Security audit · December 19, 2026 · At risk
+Security audit · 2026-12-19
+
+0 critical, 2 high, 3 medium, 1 low · Fix first: H2.1 rate limit on password reset
+
+Findings: Critical 0 · High 2 · Medium 3 · Low 1
+
+THE REPORT
+
+# Security audit · 2026-12-19
+
+0 critical, 2 high, 3 medium, 1 low.
+
+## Regressions since 2026-12-16
+None.
+
+## HIGH
+### H2.1 No rate limit on password reset
+POST /auth/reset accepts unlimited requests per address.
+
+Fix: count attempts per IP and per account; answer 429 after 5 in 15 minutes.
+
+### H4.3 Session cookie without Secure
+Set Secure; HttpOnly; SameSite=Lax on sid.
+
+## MEDIUM
+- M1.2 Error pages print stack traces in production.
+- M3.1 npm audit: 2 moderate advisories (see table).
+- M5.4 CORS allows * on /api/public.
+
+| Package | Version | Advisory | Fixed in |
+|---|---|---|---|
+| example-parser | 2.1.0 | GHSA-xxxx-yyyy-zzzz | 2.1.3 |
+| tiny-glob | 0.2.8 | GHSA-aaaa-bbbb-cccc | 0.2.9 |
+
+## LOW
+- L2.2 robots.txt lists /admin.
+
+## Fix order
+1. H2.1
+2. H4.3
+3. M5.4
+
+---
+Checked against docs/audits/PROMPTS.md (2026-12 edition).
+
+Open on the site: https://jarvis.example.test/reviews?id=a0b1c2d3-e4f5-4a6b-8c7d-9e0f1a2b3c4d
+Discuss or adjust with Claude: https://jarvis.example.test/reviews?id=a0b1c2d3-e4f5-4a6b-8c7d-9e0f1a2b3c4d#thread-a0b1c2d3-e4f5-4a6b-8c7d-9e0f1a2b3c4d
+
+To stop these emails, run stopReports in your Apps Script project.
