@@ -75,7 +75,7 @@ Found a bug or have an idea? Open an issue: see [`CONTRIBUTING.md`](CONTRIBUTING
 | `personas/` | Default CEO / CMO / PO advisor prompts (projects can override them) |
 | `templates/` | `CLAUDE.md` and `PRD.md` templates for your projects |
 | `skills/` | The `jarvis` skill for Claude Code sessions |
-| `google/` | Apps Script that writes the week plan into Google Calendar |
+| `google/` | Apps Scripts: the week plan into Google Calendar, and each new report emailed to you |
 | `docs/` | Architecture and API, conventions, configuration, security, updating |
 
 MIT licensed.

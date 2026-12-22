@@ -64,6 +64,8 @@ export type Review = {
   pushed?: Record<string, string>;
   /** The Jarvis review's "Your settings": {suggestion key: decision} (lib/docsHub.ts). Undefined until the 0.7.5 migration ran. */
   decisions?: Record<string, Decision>;
+  /** When the owner's Apps Script emailed it (GET /api/mail/reports); null = not yet. */
+  mailed_at?: string | null;
 };
 
 // Postgres `date` comes back as a Date or string depending on driver settings; normalise to YYYY-MM-DD.
@@ -74,7 +76,7 @@ const normSprint = (r: Record<string, unknown>) => ({ id: r.id, project_id: r.pr
 const normCost = (r: Record<string, unknown>) => ({ ...r, amount: Number(r.amount), next_renewal: d10(r.next_renewal), created_at: ts(r.created_at), updated_at: ts(r.updated_at) }) as Cost;
 const normTodo = (r: Record<string, unknown>) => ({ ...r, date: d10(r.date), done_at: ts(r.done_at), created_at: ts(r.created_at), rollovers: Number(r.rollovers) || 0, rolled_from: d10(r.rolled_from), rolled_at: d10(r.rolled_at) }) as Todo;
 const normMsg = (r: Record<string, unknown>) => ({ ...r, created_at: ts(r.created_at), updated_at: ts(r.updated_at), replied_at: ts(r.replied_at), opened_at: ts(r.opened_at), treated_at: ts(r.treated_at) }) as Message;
-const normReview = (r: Record<string, unknown>) => ({ ...r, week_start: d10(r.week_start), created_at: ts(r.created_at), acked_at: ts(r.acked_at), pushed: r.pushed && typeof r.pushed === "object" ? r.pushed : {}, decisions: r.decisions && typeof r.decisions === "object" ? r.decisions : {} }) as Review;
+const normReview = (r: Record<string, unknown>) => ({ ...r, week_start: d10(r.week_start), created_at: ts(r.created_at), acked_at: ts(r.acked_at), mailed_at: ts(r.mailed_at ?? null), pushed: r.pushed && typeof r.pushed === "object" ? r.pushed : {}, decisions: r.decisions && typeof r.decisions === "object" ? r.decisions : {} }) as Review;
 /** Reviews mirrored from files (security audits) sort by the date in the file name, then by when the site saw them. */
 export const newestFileFirst = (a: Review, b: Review) => String(b.meta?.date || "").localeCompare(String(a.meta?.date || "")) || b.created_at.localeCompare(a.created_at);
 const normProject = (r: Record<string, unknown>) => ({ ...r, updated_at: ts(r.updated_at), paused_at: ts(r.paused_at ?? null) }) as Project;
@@ -351,7 +353,8 @@ export async function upsertReview(r: Partial<Review> & { type: Review["type"]; 
       on conflict (type, coalesce(project_id, ''), week_start) where type <> 'doc'
       do update set title = excluded.title, verdict = excluded.verdict, headline = excluded.headline,
         body_md = excluded.body_md, meta = excluded.meta, created_at = now(),
-        acked_at = case when reviews.body_md is distinct from excluded.body_md then null else reviews.acked_at end
+        acked_at = case when reviews.body_md is distinct from excluded.body_md then null else reviews.acked_at end,
+        mailed_at = case when reviews.body_md is distinct from excluded.body_md then null else reviews.mailed_at end
       returning *`;
     const rev = normReview(rows[0]);
     // The follow-through ledger records its Top 3; a ledger failure never loses the review itself.
@@ -367,7 +370,8 @@ export async function upsertReview(r: Partial<Review> & { type: Review["type"]; 
       on conflict (type, coalesce(project_id, ''), (meta->>'file')) where meta->>'file' is not null
       do update set title = excluded.title, verdict = excluded.verdict, headline = excluded.headline,
         body_md = excluded.body_md, meta = excluded.meta, created_at = now(),
-        acked_at = case when reviews.body_md is distinct from excluded.body_md then null else reviews.acked_at end
+        acked_at = case when reviews.body_md is distinct from excluded.body_md then null else reviews.acked_at end,
+        mailed_at = case when reviews.body_md is distinct from excluded.body_md then null else reviews.mailed_at end
       returning *`;
     return normReview(rows[0]);
   }
@@ -393,6 +397,28 @@ export async function setReviewAck(id: string, acked: boolean): Promise<Review |
   else await sql()`update messages set treated_at = null, updated_at = now()
     where (meta->>'review_id' = ${id} or (meta->>'review' = ${id} and coalesce(meta->>'kind', '') <> 'rerun')) and treated_at is not null`;
   return normReview(rows[0]);
+}
+/**
+ * Reports not emailed yet (GET /api/mail/reports), oldest first: created after `since` (the Apps Script's install
+ * time) and never more than `MAIL_LOOKBACK_DAYS` back, so switching emails on never sends the backlog.
+ */
+export const MAIL_LOOKBACK_DAYS = 14;
+export async function reportsToMail(since: string, limit = 200): Promise<Review[]> {
+  const floor = new Date(Date.now() - MAIL_LOOKBACK_DAYS * 86_400_000).toISOString();
+  const from = since > floor ? since : floor;
+  const rows = await sql()`select * from reviews where mailed_at is null and created_at > ${from} order by created_at limit ${Math.min(limit, 500)}`;
+  return rows.map(normReview);
+}
+/** Record that these reports were emailed. Returns the ids changed (unknown or already-mailed ones are skipped). */
+export async function markMailed(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const rows = await sql()`update reviews set mailed_at = now() where id = any(${ids}::uuid[]) and mailed_at is null returning id`;
+  return rows.map((r) => String(r.id));
+}
+/** The newest reports, newest first (the test email of GET /api/mail/test picks the first of a mailed kind). */
+export async function newestReports(limit = 50): Promise<Review[]> {
+  const rows = await sql()`select * from reviews order by created_at desc limit ${Math.min(limit, 200)}`;
+  return rows.map(normReview);
 }
 export class AlreadyPushedError extends Error { constructor(public existing: string) { super(`Already on the checklist as "${existing}"`); } }
 /**
@@ -569,6 +595,10 @@ export async function settleSetting(review_id: string, key: string, out: { state
 export async function kvGet<T = unknown>(key: string): Promise<{ value: T; updated_at: string } | null> {
   const rows = await sql()`select value, updated_at from kv where key = ${key}`;
   return rows[0] ? { value: rows[0].value as T, updated_at: ts(rows[0].updated_at)! } : null;
+}
+export async function kvDelete(key: string) {
+  if (key.startsWith("session.")) throw new Error("session keys are not deleted through kvDelete");
+  await sql()`delete from kv where key = ${key}`;
 }
 export async function kvSet(key: string, value: unknown) {
   // The session epoch only ever goes up, through bumpSessionEpoch (lib/sessionEpoch.ts): never a plain write.

@@ -1,6 +1,7 @@
 # instance data — never commit
 jarvis.config.json
 google/Code.gs
+google/Mail.gs
 .env*
 !.env.example
 .vercel/

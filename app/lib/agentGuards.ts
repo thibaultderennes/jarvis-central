@@ -15,8 +15,11 @@ export function parsePrUrl(v: unknown): { owner: string; repo: string; number: n
 export const AGENT_KV_WRITABLE: readonly string[] = ["projects.rescan", "projects.setup", "rollover.today"];
 export const agentMayWriteKv = (key: unknown): boolean => typeof key === "string" && AGENT_KV_WRITABLE.includes(key);
 
-/** Keys the agent token may not even read: sign-in and session state. */
-export const agentMayReadKv = (key: unknown): boolean => typeof key === "string" && !/^(session|auth)\./.test(key);
+/**
+ * Keys the agent token may not even read: sign-in and session state, and the report-mail token's hash
+ * (`mail.token_hash`, written only through `PUT /api/agent/mail`, so the agent token can replace it but never read it back).
+ */
+export const agentMayReadKv = (key: unknown): boolean => typeof key === "string" && !/^(session|auth)\./i.test(key) && !/^mail\.token/i.test(key);
 
 /**
  * A project folder the agent token may set (`PUT /api/agent/projects`, audit H 8.8): null or "" (no folder), or an

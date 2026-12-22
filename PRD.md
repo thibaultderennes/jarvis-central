@@ -77,7 +77,7 @@ cloud-only and team-shaped.
 - **Tests:** `npm test` over the query builders and the agent API's bearer check.
 
 **Must land before 1.0:**
-1. The first security audit (`docs/audits/PROMPTS.md`) with no open CRITICAL, and the 3-day audit routine running.
+1. The first security audit (`docs/audits/PROMPTS.md`) with no open CRITICAL, and the weekly audit routine running.
 2. A clean-machine install test: someone other than the owner follows `SETUP.md` on a fresh Mac and fresh Vercel and Neon accounts, within 45 minutes, and every snag is fixed.
 3. A one-page site with three calls to action:
    - install from GitHub;

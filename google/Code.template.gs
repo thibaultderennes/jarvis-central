@@ -19,7 +19,8 @@ const COLORS = {
 };
 
 function install() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  // Only this script's own trigger: another script added to this project keeps its triggers.
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "syncJarvis") ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger("syncJarvis").timeBased().everyHours(1).create();
   syncJarvis();
 }

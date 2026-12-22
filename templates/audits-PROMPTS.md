@@ -1,6 +1,6 @@
 # The audit prompts
 
-Run against the main branch every 3 days ({{how: a scheduled Claude Code routine, or by hand}}) and whenever a large
+Run against the main branch once a week ({{how: a scheduled Claude Code routine, or by hand}}) and whenever a large
 change lands. Each run writes `docs/audits/YYYY-MM-DD-audit.md` in this folder: every check with PASS, FAIL or CAN'T
 TELL, regressions against the previous report ranked first. Fixes come as pull requests, one per CRITICAL. Nothing
 merges on its own.

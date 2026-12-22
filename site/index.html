@@ -153,7 +153,9 @@
           <ul>
             <li><b>A checklist for every project folder</b>, with deadlines read from each PRD’s milestones.</li>
             <li><b>A Sunday planner</b> that fits next week around your appointments and writes focus blocks into Google or Apple Calendar. It never moves your meetings.</li>
-            <li><b>Today, Week and a timeline</b> across all projects, with your calendar beside your todos.</li>
+            <li><b>Today lists the checklist items</b> due that day or in progress, with the blocks the plan gave them. Overdue work has its own panel, and “+ Today” moves a later item onto the day.</li>
+            <li><b>Meetings count against your focus time.</b> The next 7 days of meetings sit on Home and Week with their join links, and Today says when the work no longer fits.</li>
+            <li><b>Week and a timeline</b> across all projects, with your calendar beside the work.</li>
           </ul>
         </article>
 
@@ -165,6 +167,7 @@
           <ul>
             <li><b>Advisor reviews</b> written by Claude in the role of a CEO, a CMO and a product owner on each active project: what shipped, what slipped, the risks and your top 3.</li>
             <li><b>Screenings on demand</b> for generic AI-made design, website pre-launch, and rights and compliance (a checklist Claude runs, not legal advice).</li>
+            <li><b>Every new report by email</b>, in full: advisor reviews, the week recap, audits, screenings. Sent from your own Gmail to you, set up in a few minutes.</li>
             <li><b>Proposed tasks</b> go to the checklist in one click.</li>
           </ul>
         </article>
@@ -177,7 +180,9 @@
           <ul>
             <li><b>Plan this project</b>: Claude reads a folder and fills its checklist with what has to happen next.</li>
             <li><b>Website builds</b>: Claude builds a project’s site from its docs on a branch, with screenshots in the pull request.</li>
+            <li><b>The Map</b> (beta): every project as a settlement on one map, recoloured by the question you pick (deadlines, activity, money, security, growth), with the same projects as cards below it.</li>
             <li><b>Finance</b>: recurring costs and unit economics per project, next to product metrics and daily stats.</li>
+            <li><b>Metrics that stall are flagged</b>: a source whose numbers stopped changing is named, with the day they last moved.</li>
             <li><b>A privacy guard</b>: git hooks that block a commit or push containing your details or secrets.</li>
             <li><b>Sign-in with a password and a 6-digit code</b> from your authenticator app.</li>
             <li><b>A <kbd>⌘K</kbd> palette</b> and keyboard shortcuts across the site.</li>
@@ -220,7 +225,9 @@
 
       <div class="facts">
         <p><b>Open source, MIT licence.</b> Read every line, fork it, keep your own changes. Your settings live in a config file that never goes into git.</p>
-        <p><b>The worker has limits.</b> An allow-list of tools for each job, throwaway branches, and merges only when you approve.</p>
+        <p><b>The worker has limits.</b> An allow-list of tools for each job, no access to your credentials or to Claude Code’s own settings, throwaway branches, and a merge only when you approve a pull request in that project’s own repository.</p>
+        <p><b>Audited every week.</b> A fixed set of security and privacy checks runs against the code. The <a href="https://github.com/thibaultderennes/jarvis-central/tree/main/docs/audits">reports are in the repo</a>, and fixes come as pull requests.</p>
+        <p><b>Report emails stay on your accounts.</b> Your site writes the email and your own Apps Script sends it from your Gmail to you. No mail service sits in between.</p>
       </div>
     </div>
   </section>
@@ -233,7 +240,7 @@
         <div class="ctas">
           <a class="btn" href="https://github.com/thibaultderennes/jarvis-central#set-it-up">Install from GitHub</a>
         </div>
-        <p class="needs">You need a Mac, Node 20 or later, git, Claude Code signed in and a Vercel account; the Neon database is added from Vercel. GitHub CLI is optional, for pull requests.</p>
+        <p class="needs">You need a Mac, Node 20 or later, git, Claude Code signed in and a Vercel account; the Neon database is added from Vercel. GitHub CLI is optional, for pull requests, and a Google account for calendar blocks and report emails.</p>
       </div>
 
       <ol class="steps">
@@ -266,15 +273,15 @@
         </div>
         <div>
           <dt>Where does my data live?</dt>
-          <dd>In your Neon database, read by your site on your Vercel account. Your project folders and full Claude session transcripts stay on your Mac; prompts go to Claude on your own plan (<a href="/privacy">what goes where</a>). Calendar links and secrets are kept out of git by a privacy guard.</dd>
+          <dd>In your Neon database, read by your site on your Vercel account. Your project folders and full Claude session transcripts stay on your Mac; prompts go to Claude on your own plan, and report emails go from your own Gmail to you (<a href="/privacy">what goes where</a>). Calendar links and secrets are kept out of git by a privacy guard.</dd>
         </div>
         <div>
           <dt>What do I need?</dt>
-          <dd>macOS, Claude Code signed in, Node 20 or later, git, a Vercel account and a Neon database. GitHub CLI if you want Claude to open pull requests.</dd>
+          <dd>macOS, Claude Code signed in, Node 20 or later, git, a Vercel account and a Neon database. GitHub CLI if you want Claude to open pull requests, and a Google account for calendar blocks and report emails.</dd>
         </div>
         <div>
           <dt>Does Claude merge or deploy on its own?</dt>
-          <dd>No. It builds on a branch and opens a pull request. It merges only after you click Approve &amp; merge, and it never deploys, pays or messages anyone.</dd>
+          <dd>No. It builds on a branch and opens a pull request. It merges only after you click Approve &amp; merge, only a pull request in that project’s own repository, and it never deploys, pays or messages anyone.</dd>
         </div>
         <div>
           <dt>Does it run on Linux or Windows?</dt>
@@ -282,7 +289,11 @@
         </div>
         <div>
           <dt>Is there a hosted version?</dt>
-          <dd>Not today. You run your own copy on your own accounts.</dd>
+          <dd>Not today. You run your own copy on your own accounts. A hosted plan would come after 1.0.</dd>
+        </div>
+        <div>
+          <dt>Is it finished?</dt>
+          <dd>Not yet. 1.0 is planned for April 2027, after a clean-machine install test. Until then expect changes between versions; the <a href="https://github.com/thibaultderennes/jarvis-central/blob/main/CHANGELOG.md">changelog</a> lists each one and what to do on upgrade.</dd>
         </div>
         <div>
           <dt>Why does the repo say Jarvis Central?</dt>

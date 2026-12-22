@@ -36,8 +36,8 @@ without a PRD):
 - `PRD.md` **at the repo root** (`docs/PRD.md` is read too) with a dated Milestones table: the plan dates items before the milestone they serve.
 - A `## How we work` section in `CLAUDE.md` (in `templates/CLAUDE.md`): the checklist on Jarvis is the source of
   truth, the loop rule (an item in Claude's section set to in progress is the go; branch + PR; nothing merges on its
-  own), the 3-day audit, the PRD.
-- `docs/audits/PROMPTS.md` (from `templates/audits-PROMPTS.md`): the audit prompts run every 3 days, with each
+  own), the weekly audit, the PRD.
+- `docs/audits/PROMPTS.md` (from `templates/audits-PROMPTS.md`): the audit prompts run once a week, with each
   report next to it.
 
 Optional per project:
@@ -63,4 +63,4 @@ Magenta is reserved for personal (life) todos. Override with `projects.overrides
 | Secrets for the Mac side | `~/.config/jarvis/env` (chmod 600): `JARVIS_URL`, `JARVIS_AGENT_TOKEN` | no |
 | Secrets for the website | Vercel environment variables (sensitive) | no |
 | Your data (checklists, todos, messages, reviews, plans) | the Postgres database | no |
-| Filled-in Apps Script | `google/Code.gs` | no (gitignored) |
+| Filled-in Apps Scripts | `google/Code.gs` (calendar), `google/Mail.gs` (report emails) | no (gitignored) |

@@ -1,7 +1,7 @@
 // Small request helpers shared by the API routes. Pure (web standard objects only), so they are unit-tested.
 
 /** Largest request body each route reads. The agent limit leaves room for an economics model (ECONOMICS_MAX_BYTES). */
-export const BODY_LIMIT = { login: 16 * 1024, calendar: 16 * 1024, agent: 4 * 1024 * 1024 } as const;
+export const BODY_LIMIT = { login: 16 * 1024, calendar: 16 * 1024, mail: 16 * 1024, agent: 4 * 1024 * 1024 } as const;
 
 /**
  * The request body, or null when it is larger than `max` bytes (answer 413). A declared Content-Length over the

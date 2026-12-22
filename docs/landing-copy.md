@@ -4,6 +4,10 @@ _Draft for the one-page site, rewritten after the VibeCoded Screening (5 Oct 202
 and `DESIGN.md`. No numbers, users or testimonials until they exist. Every section is built around a real screenshot
 from the demo instance (checklist item `demo-instance-with-no`); the brackets name the shot._
 
+_Status, 21 Dec 2026: the live copy is `site/index.html`, which took the sections below in its own words. The demo video
+is deferred (`PRD.md`, 18 Dec 2026), so the "Watch the demo" button, the demo row of the calls to action and the setup
+clip are out until it exists. 1.0 is planned for 30 Apr 2027; the hosted version and its waitlist come after that._
+
 ## Headline (decided: option 2, sharpened)
 
 **Keep all five side projects moving in the same week.**
