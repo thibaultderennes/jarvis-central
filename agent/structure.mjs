@@ -127,16 +127,16 @@ export function setupItems(st, { project, roles, jarvisRoot, existingIds, existi
     title: `Add a "How we work" section to CLAUDE.md`,
     detail: `${st.claude ? "CLAUDE.md has no \"How we work\" section" : "There is no CLAUDE.md"}, so sessions here don't know the working rules.
 1. ${st.claude ? "Add" : `Draft CLAUDE.md first (\`${scaffold}\`), then add`} the "How we work" section from ${tpl("CLAUDE.md")}.
-2. Fill it for this project: the checklist on Jarvis Central (project id \`${project.id}\`), the loop rule (an item in "${roles.build}" set to in progress is the go; branch + PR; nothing merges on its own), the 3-day audit, and PRD.md as the source of the milestones.
+2. Fill it for this project: the checklist on Jarvis Central (project id \`${project.id}\`), the loop rule (an item in "${roles.build}" set to in progress is the go; branch + PR; nothing merges on its own), the weekly audit, and PRD.md as the source of the milestones.
 3. Open a PR; the owner merges.`,
   });
   if (!st.hasAuditPrompts) out.push({
     id: "audit-prompts", section: roles.build, owner: "claude", priority: 2, critical: false, estimate_minutes: 45,
-    title: "Create docs/audits/PROMPTS.md (the 3-day audit)",
+    title: "Create docs/audits/PROMPTS.md (the weekly audit)",
     detail: `No docs/audits/PROMPTS.md, so nothing checks this project for legal and security regressions.
 1. Copy ${tpl("audits-PROMPTS.md")} to docs/audits/PROMPTS.md.
 2. List what is known and intentional here (so the audit doesn't flag it), citing files.
-3. Open a PR; the owner merges, then schedules the audit every 3 days (a Claude Code routine) or runs it by hand.`,
+3. Open a PR; the owner merges, then schedules the audit once a week (a Claude Code routine) or runs it by hand.`,
   });
   return out.filter((i) => !existingIds.has(i.id) && !coveredByTitle(i.id, existingItems));
 }

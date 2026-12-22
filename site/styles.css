@@ -241,4 +241,5 @@ h2 { font-weight: 800; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.1; le
 .doc p, .doc li { color: var(--ink-2); }
 .doc ul { margin: 0; padding-left: var(--s-6); display: grid; gap: var(--s-2); }
 .doc a { color: inherit; text-underline-offset: 3px; }
+.doc a.btn { color: var(--surface); text-decoration: none; }
 .doc .meta { font-size: 14px; }

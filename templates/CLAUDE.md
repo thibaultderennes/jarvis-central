@@ -32,7 +32,7 @@
 - **The loop.** An item in Claude's section (`build` unless this project renamed it) set to **in progress is the go**:
   Claude builds it on a branch, tests gate the merge, the owner merges. Nothing merges on its own; the Jarvis worker
   follows the same rule (branch `jarvis/<id>` + PR).
-- **3-day audit.** The prompts in `docs/audits/PROMPTS.md` run against the main branch every 3 days
+- **Weekly audit.** The prompts in `docs/audits/PROMPTS.md` run against the main branch once a week
   ({{how: a scheduled Claude Code routine, or by hand}}). Each report is `docs/audits/YYYY-MM-DD-audit.md`; fixes come
   as PRs, regressions against the previous report first. Nothing merges on its own.
 - **"Plan this project"** on Jarvis reads this file, `PRD.md`, `docs/audits/` and the checklist, then adds only missing

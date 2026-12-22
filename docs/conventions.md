@@ -36,8 +36,8 @@ without a PRD):
 - `PRD.md` **at the repo root** (`docs/PRD.md` is read too) with a dated Milestones table: the plan dates items before the milestone they serve.
 - A `## How we work` section in `CLAUDE.md` (in `templates/CLAUDE.md`): the checklist on Jarvis is the source of
   truth, the loop rule (an item in Claude's section set to in progress is the go; branch + PR; nothing merges on its
-  own), the 3-day audit, the PRD.
-- `docs/audits/PROMPTS.md` (from `templates/audits-PROMPTS.md`): the audit prompts run every 3 days, with each
+  own), the weekly audit, the PRD.
+- `docs/audits/PROMPTS.md` (from `templates/audits-PROMPTS.md`): the audit prompts run once a week, with each
   report next to it.
 
 Optional per project:
