@@ -295,3 +295,7 @@ update todos set done = true, done_at = coalesce(done_at, now()) where not done 
   and exists (select 1 from items i where i.project_id = todos.project_id and i.id = todos.item_id and i.status in ('done', 'cancelled'))
   and not exists (select 1 from kv where key = 'migrate.todos_follow_closed_items');
 insert into kv (key, value) values ('migrate.todos_follow_closed_items', to_jsonb(now())) on conflict (key) do nothing;
+-- Report emails (lib/reportMail.ts, GET /api/mail/reports): `mailed_at` = when the owner's Apps Script emailed
+-- the report; null = not yet. A re-run that changes the report's text clears it, so the new version is mailed too.
+alter table reviews add column if not exists mailed_at timestamptz;
+create index if not exists reviews_unmailed on reviews (created_at) where mailed_at is null;
