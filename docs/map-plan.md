@@ -63,6 +63,59 @@ into the same data as the checklists. It is never the only way: the card list un
 Open after round 1: banners can still sit on top of a neighbour's buildings; the day background is bright against a dark
 theme; the narrow layout and touch were not looked at this round; on phones the panel is still under the map (item 6).
 
+## Frames on a phone
+Measured 22 Dec 2026 (round 2), before changing anything, to decide whether the camera needs work.
+
+**How.** `app/scripts/map-frames.mjs` (no dependencies; run it again with the steps at its top) opens `/dev/map`, a page
+that draws the colony from made-up data (`app/lib/mapFixture.ts`: seven projects with overdue work, builds, audits,
+money, growth, a paused one; 3,330 SVG elements, the size noted under "Later"). The page is served by `next dev`, or by
+a local production build started with `JARVIS_DEV_FIXTURES=1`; anywhere else it is a 404, and it never reads the
+database. The script drives headless Chrome over the DevTools protocol as a phone: 375 × 812 px, touch, device pixel
+ratio 3, CPU slowed 4× (the mid-range phone profile Lighthouse uses). It plays three gestures, ten times each:
+- **Drag pan**: one finger across the map and back, 41 moves 16 ms apart. Horizontal only: on a touch screen a vertical
+  swipe scrolls the page (`touch-action: pan-y`).
+- **Pinch zoom**: 30 ctrl + wheel steps in and out, the events a trackpad pinch sends. A two-finger pinch on a phone
+  does nothing on the map today (see below).
+- **Zoom buttons**: four taps on + and −.
+
+For each it records the time between animation frames, read with `performance.now()` in a `requestAnimationFrame`
+loop (median, 95th percentile, share over 16.7 ms, over 20 ms and over 33 ms), long tasks (50 ms+), and, from a
+performance trace of one more run, the main-thread rendering work per camera update (style, layout, pre-paint, paint,
+layerize; overlapping events counted once) and how busy the main thread was. The same run on a 1280 × 900 desktop
+without slowdown is the comparison. Numbers are from a local production build of `main` before this round.
+
+| 375 px phone, CPU ×4 | Frames | Median | p95 | Over 16.7 ms | Over 20 ms | Over 33 ms | Long tasks (longest) | Render work per update | Main thread busy |
+|---|---|---|---|---|---|---|---|---|---|
+| Drag pan | 1,062 | 16.7 ms | 21.0 ms | 51% | 5.9% | 2.0% | 10 (567 ms) | 46 ms | 94% |
+| Pinch zoom | 1,078 | 17.1 ms | 29.6 ms | 60% | 21% | 2.3% | 3 (407 ms) | 44 ms | 87% |
+| Zoom buttons | 1,106 | 16.7 ms | 34.9 ms | 52% | 15% | 5.4% | 5 (186 ms) | 248 ms | 83% |
+
+| 1280 px desktop, CPU ×1 | Frames | Median | p95 | Over 16.7 ms | Over 20 ms | Over 33 ms | Long tasks (longest) | Render work per update | Main thread busy |
+|---|---|---|---|---|---|---|---|---|---|
+| Drag pan | 1,003 | 16.7 ms | 17.4 ms | 47% | 0.1% | 0% | 0 | 7.5 ms | 23% |
+| Pinch zoom | 1,341 | 16.7 ms | 32.4 ms | 49% | 25% | 4.7% | 3 (78 ms) | 17 ms | 29% |
+| Zoom buttons | 1,158 | 16.7 ms | 25.5 ms | 48% | 8.5% | 3.8% | 0 | 66 ms | 29% |
+
+**What it says.**
+- By the bar set for this round (95th percentile over 33 ms, or more than 10% of frames over 16.7 ms) the map is slow
+  on a phone: half the frames are over 16.7 ms in every gesture, and the zoom buttons' 95th percentile is 35 ms. Many
+  of those frames are only just over (17–18 ms, timer jitter), so the columns over 20 and 33 ms matter more: one pinch
+  frame in five misses a frame, and a drag has half-second stalls.
+- The trace says why. Every camera move sets the SVG's `viewBox`, and the browser then restyles, lays out and repaints
+  all 3,330 elements: 44–46 ms of main-thread work per drag or pinch step on the phone profile, nearly three times the
+  16.7 ms a frame has, with the main thread busy 87–94% of the gesture. Pinch also changes the detail level (`--bz`)
+  at each step, which restyles every element; a zoom button step that crosses the zoomed-out threshold (`data-far`)
+  hides or shows thousands of elements and costs about 250 ms. Raster is small (1–2 ms per update).
+- The frame numbers move a lot between runs on the same machine (pinch 95th percentile from 17 to 83 ms across five
+  sets); the work per update is steadier (23–46 ms for a drag step). Headless Chrome on a laptop is a stand-in: a real
+  phone also rasters at 3× on a weaker GPU, which this does not slow down.
+- Found on the way: on a phone a two-finger pinch zooms neither the map nor the page (the map has no two-pointer
+  handling and `touch-action: pan-y` blocks the browser's zoom), and a vertical swipe scrolls the page instead of
+  panning. Zooming on a phone is the + and − buttons or a double tap on a settlement, and nothing pans up or down.
+  That is what the pan buttons below are for.
+
+Decision: move the scene as one picture during gestures (next item), then measure again with the same script.
+
 ## The review loop
 Every round of map work ends with the same pass, and its findings go into "Next":
 1. Look at the whole map, then one settlement close up, in day and night, on a wide and a narrow screen.
