@@ -30,9 +30,9 @@ into the same data as the checklists. It is never the only way: the card list un
 | Read | Banners, hover labels, the command panel, a minimap, lenses (deadlines, activity, money, security, growth), villager thoughts, a chronicle of the last 7 days |
 | Act | Click a crate: mark done, move the date, give to Claude. Record numbers for the market and homes. Free land opens Admin. The courier opens the inbox |
 | Navigate | Drag, zoom, double-click, "Whole map", "Next that needs you" (N), number keys, arrow keys, pan buttons on the map (a third of the view per tap, WCAG 2.5.7) |
-| Time | A slider and replay over the last 8 weeks, rebuilt from item dates; a trend chart per settlement |
+| Time | A slider and replay over the last 8 weeks, rebuilt from item dates; a trend chart per settlement with one point per week, back to back, where a week with nothing finished draws nothing (no empty bar, no marker) |
 | Claude | At the anvil while a build runs, at the gate with a note when a pull request waits, puzzled when a build stopped |
-| Yours | Shipments: weeks with on-time work unlock a landmark, a square and banners per settlement. Pin up to three settlements side by side. Settings: calm map, chime, hemisphere, light |
+| Yours | Shipments: weeks with on-time work earn a landmark, a square and banners per settlement. Weeks are counted, never strung together: a quiet week changes nothing, the heading never says "0 weeks", and a choice once made stays even if the count later drops. Pin up to three settlements side by side. Settings: calm map, chime, hemisphere, light |
 | Access | Keyboard order (settlements first, then the selected one's buildings), spoken selection, visible focus, the list twin, detail culling when zoomed out, every map control at least 24 × 24 px (WCAG 2.5.8; on-map buttons 32 px; `map-frames.mjs --targets` checks it) |
 
 ## Next
@@ -61,9 +61,14 @@ into the same data as the checklists. It is never the only way: the card list un
 | Round | Found | Changed |
 |---|---|---|
 | 1 | The panel sat under the map, so a selection landed below the fold. A third of the stage was empty land. Banner text was about 7px at the whole-map view. The chronicle covered the map's left side. Two toolbar rows held 13 controls. | Inspector beside the map; home view framed on the settlements; banners at a constant size on screen; zoom and minimap on the map; chronicle moved into the panel as "Lately"; Night, Pause and Chronicle buttons folded into Settings or removed |
+| 2 | On a phone profile each drag or pinch step cost 44–46 ms of rendering, about three frames; the scene's own motion repaints all of it every frame; on a phone a pinch does nothing and a vertical swipe scrolls the page; the minimap diamonds were 16 px and several panel controls under 24 px; a stored shipment choice disappeared if the week count later dropped, and the heading could read "0 weeks" | Gestures move the drawn picture and redraw once at the end, with the scene's motion held; pan buttons; every map control 24 px or more; choices stay once made; no zero and no missed week in shipments or the replay chart |
 
 Open after round 1: banners can still sit on top of a neighbour's buildings; the day background is bright against a dark
 theme; the narrow layout and touch were not looked at this round; on phones the panel is still under the map (item 6).
+
+Open after round 2: a two-finger pinch on a phone still does nothing (the map has no two-pointer zoom yet; + and −
+and the pan buttons cover it); the scene's always-on motion and the zoomed-out detail threshold are the remaining
+costs (Next 9 and 10); the measurements are headless Chrome on a laptop, not a phone in the hand.
 
 ## Frames on a phone
 Measured 22 Dec 2026 (round 2), before changing anything, to decide whether the camera needs work.

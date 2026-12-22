@@ -63,7 +63,7 @@ export function fixtureVillages(today: string): Village[] {
       workshop: workshopState(its.map((x) => ({ ...x, title: x.title })), !!s.repo), paused: !!s.paused,
       openItems: open.map((x) => ({ id: x.id, title: x.title, due: x.due, owner: x.owner, tone: (x.due && x.due < today ? "bad" : x.due && x.due <= shift(today, 7) ? "warn" : "ok") as "bad" | "warn" | "ok" }))
         .sort((a, b) => (a.due || "9").localeCompare(b.due || "9")),
-      earnedWeeks: weeks, choices: validChoices(s.id === "bakery-site" ? { square: "garden", banner: "striped" } : {}, weeks),
+      earnedWeeks: weeks, choices: validChoices(s.id === "bakery-site" ? { square: "garden", banner: "striped" } : {}),
       mail: s.id === "field-notes" ? { count: 1, needs: 1, first: "Which layout do you prefer?" } : { count: 0, needs: 0, first: "" },
       claude: {
         working: open.filter((x) => x.build_status === "working").map((x) => x.title),

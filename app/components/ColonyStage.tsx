@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { recordMapMetrics, setItemStatus, setMapChoice, triageOverdue } from "@/lib/actions";
+import { shipmentsTitle, trendSummary } from "@/lib/villages";
 
 const LENS: [string, string][] = [["none", "Overview"], ["deadlines", "Deadlines"], ["activity", "Activity"], ["money", "Money"], ["security", "Security"], ["growth", "Growth"]];
 const LENS_PART: Record<string, string[]> = { deadlines: ["hall"], activity: ["hall"], money: ["bank"], security: ["police"], growth: ["shop", "homes"] };
@@ -23,7 +24,7 @@ export type StageVillage = {
   series: { date: string; open: number; done: number }[]; landmark: string;
   lens: Record<string, { text: string; tone: Tone }>;
   mail: { count: number; needs: number; first: string } | null; weeks: number; paused: boolean; numbers: boolean;
-  slots: { key: string; label: string; at: number; options: string[]; value: string }[];
+  slots: { key: string; label: string; at: number; options: string[]; value: string; open: boolean }[];
   events: { id: string; kind: string; text: string; ago: string; part: string; at: string }[];
   parts: { key: string; name: string; text: string; tone: Tone; href: string }[];
 };
@@ -44,18 +45,22 @@ function chime() {
   } catch { /* no audio */ }
 }
 
-/** Open items and items finished, week by week: bars for finished, a line for open. */
+/**
+ * Open items and items finished, week by week: a line for open, a bar for each week something was finished. A week with
+ * nothing finished draws nothing: no empty slot, no marker.
+ */
 function Trend({ series }: { series: StageVillage["series"] }) {
   if (series.length < 2) return null;
-  const W = 160, H = 36, max = Math.max(1, ...series.map((p) => Math.max(p.open, p.done))), step = W / (series.length - 1);
-  const y = (v: number) => H - 2 - (v / max) * (H - 6), last = series[series.length - 1], first = series[0];
+  const W = 160, H = 36, pad = 4, max = Math.max(1, ...series.map((p) => Math.max(p.open, p.done))), step = (W - 2 * pad) / (series.length - 1);
+  const y = (v: number) => H - 2 - (v / max) * (H - 6), x = (i: number) => pad + i * step, last = series[series.length - 1], first = series[0];
+  const done = series.reduce((a, p) => a + p.done, 0);
   return (
     <div className="cs-trend">
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Open items went from ${first.open} to ${last.open} over ${series.length} weeks; ${series.reduce((a, p) => a + p.done, 0)} finished`}>
-        {series.map((p, i) => <rect key={p.date} className="tr-done" x={Math.max(0, i * step - 4)} y={y(p.done)} width={8} height={H - 2 - y(p.done)} />)}
-        <polyline className="tr-open" points={series.map((p, i) => `${i * step},${y(p.open)}`).join(" ")} />
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={trendSummary(series)}>
+        {series.map((p, i) => p.done > 0 && <rect key={p.date} className="tr-done" x={x(i) - 4} y={y(p.done)} width={8} height={H - 2 - y(p.done)} />)}
+        <polyline className="tr-open" points={series.map((p, i) => `${x(i)},${y(p.open)}`).join(" ")} />
       </svg>
-      <span>Open <b className="mono">{first.open}</b> to <b className="mono">{last.open}</b> in {series.length} weeks · <b className="mono">{series.reduce((a, p) => a + p.done, 0)}</b> finished</span>
+      <span>Open <b className="mono">{first.open}</b> to <b className="mono">{last.open}</b> in {series.length} weeks{done > 0 && <> · <b className="mono">{done}</b> finished</>}</span>
     </div>
   );
 }
@@ -321,11 +326,11 @@ export default function ColonyStage({ villages, view, cols, rows, season, season
           <ul className="cs-parts">{cur.parts.map((p) => <li key={p.key}><a href={p.href} className={`t-${p.tone}${part === p.key ? " on" : ""}`} onMouseEnter={() => setPart(p.key)}><span className="vg-k">{p.name}</span><span className="vg-v">{p.text}</span></a></li>)}</ul>
           <p className="cs-d">Landmark: {cur.landmark}</p>
           {!past && <details className="cs-more">
-            <summary>Shipments · {cur.weeks} week{cur.weeks === 1 ? "" : "s"} with on-time work</summary>
-            <p className="cs-d">Every week with something finished on time counts, for good. They unlock choices for this settlement.</p>
-            <div className="cs-slots">{cur.slots.map((sl) => cur.weeks >= sl.at
+            <summary>{shipmentsTitle(cur.weeks)}</summary>
+            <p className="cs-d">Every week with something finished on time counts, for good, and earns choices for this settlement. A week with nothing finished changes nothing.</p>
+            <div className="cs-slots">{cur.slots.map((sl) => sl.open
               ? <label key={sl.key}>{sl.label} <select value={sl.value} disabled={busy} onChange={(e) => act(() => setMapChoice(cur.id, sl.key, e.target.value), { text: `${cur.name}: ${sl.label.toLowerCase()} changed` })}>{sl.key !== "landmark" && <option value="">Default</option>}{sl.options.map((o) => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}</select></label>
-              : <span key={sl.key} className="cs-lock">{sl.label}: at {sl.at} weeks ({sl.at - cur.weeks} to go)</span>)}</div>
+              : <span key={sl.key} className="cs-lock">{sl.label}: at {sl.at} weeks ({Math.max(1, sl.at - cur.weeks)} to go)</span>)}</div>
           </details>}
           {!past && cur.numbers && <details className="cs-more">
             <summary>Record today&apos;s numbers</summary>

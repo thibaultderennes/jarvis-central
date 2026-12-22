@@ -146,12 +146,59 @@ test("itemsAsOf, weekSeries, seasonOf, landmarkFor", async () => {
   assert.equal(landmarkFor("x"), landmarkFor("x"));
 });
 
-test("shipments: weeks with on-time work unlock choices, and only real, earned choices count", async () => {
+test("shipments: weeks with on-time work unlock choices, and only real choices count", async () => {
   const { onTimeWeeks, validChoices } = await import("../lib/villages.ts");
   const d = (done_on, due) => ({ status: "done", due, done_on });
   // Mon 5 Oct and Wed 7 Oct are one week; a late item and an undated one don't count.
   assert.equal(onTimeWeeks([d("2026-10-05", "2026-10-06"), d("2026-10-07", "2026-10-07"), d("2026-10-13", "2026-10-20"), d("2026-10-20", "2026-10-01"), d("2026-10-27", null)]), 2);
-  assert.deepEqual(validChoices({ landmark: "oak", square: "statue", banner: "gold" }, 3), { landmark: "oak", square: "statue" });
-  assert.deepEqual(validChoices({ landmark: "castle", extra: 1 }, 9), {});
-  assert.deepEqual(validChoices(null, 9), {});
+  assert.deepEqual(validChoices({ landmark: "castle", extra: 1 }), {});
+  assert.deepEqual(validChoices(null), {});
+});
+
+test("shipments never show a gap or a missed week, and nothing earned is taken back", async () => {
+  const { onTimeWeeks, validChoices, shipmentSlots, shipmentsTitle } = await import("../lib/villages.ts");
+  const d = (done_on, due) => ({ status: "done", due, done_on });
+  // Weeks are counted, not strung together: an empty week between two good ones costs nothing.
+  const twoApart = [d("2026-10-05", "2026-10-05"), d("2026-10-19", "2026-10-19")];
+  assert.equal(onTimeWeeks(twoApart), 2);
+  assert.equal(onTimeWeeks([...twoApart, d("2026-11-30", "2026-11-30")]), 3, "a month with nothing, then one more week: still adds up");
+  // A choice made when the slot was open stays, even after the count drops (a due date moved earlier, an item reopened).
+  const kept = validChoices({ landmark: "oak", square: "statue", banner: "gold" });
+  assert.deepEqual(kept, { landmark: "oak", square: "statue", banner: "gold" });
+  const slots = shipmentSlots(1, kept, "windmill");
+  assert.deepEqual(slots.map((s) => [s.key, s.open, s.value]), [["landmark", true, "oak"], ["square", true, "statue"], ["banner", true, "gold"]]);
+  // Not chosen and not reached: closed, with the weeks still to go only (the panel never counts weeks missed).
+  const fresh = shipmentSlots(0, {}, "windmill");
+  assert.deepEqual(fresh.map((s) => [s.key, s.open, s.value]), [["landmark", false, "windmill"], ["square", false, ""], ["banner", false, ""]]);
+  assert.deepEqual(shipmentSlots(3, {}, "oak").map((s) => s.open), [true, true, false]);
+  assert.deepEqual(shipmentSlots(-2, {}, "oak").map((s) => s.open), [false, false, false]);
+  // The heading never says "0 weeks".
+  assert.equal(shipmentsTitle(0), "Shipments · your first week with on-time work earns a choice");
+  assert.equal(shipmentsTitle(1), "Shipments · 1 week with on-time work");
+  assert.equal(shipmentsTitle(7), "Shipments · 7 weeks with on-time work");
+  assert.doesNotMatch([0, 1, 2, 6].map(shipmentsTitle).join(" "), /missed|lost|broke|streak|\b0 week/i);
+});
+
+test("the 8-week replay: one point per week, back to back, and a quiet week is just a zero", async () => {
+  const { weekSeries, trendSummary } = await import("../lib/villages.ts");
+  const items = [
+    { id: "a", status: "done", created_on: "2026-09-01", done_on: "2026-10-01" },
+    { id: "b", status: "done", created_on: "2026-09-01", done_on: "2026-11-20" },
+    { id: "c", status: "todo", created_on: "2026-09-01", done_on: null },
+  ];
+  const w = weekSeries(items, "2026-11-25", 8);
+  assert.equal(w.length, 8);
+  // Every point is exactly 7 days after the one before: no week is skipped.
+  const day = (s) => Date.parse(`${s}T00:00:00Z`) / 86_400_000;
+  for (let i = 1; i < w.length; i++) assert.equal(day(w[i].date) - day(w[i - 1].date), 7);
+  assert.equal(w.at(-1).date, "2026-11-25");
+  // Weeks with nothing finished are plain zeros, never null or missing; every item is counted once.
+  assert.ok(w.every((p) => Number.isInteger(p.done) && p.done >= 0 && Number.isInteger(p.open)));
+  assert.deepEqual(w.map((p) => p.done), [1, 0, 0, 0, 0, 0, 0, 1], "the 8 points cover 8 weeks of finishing: 1 Oct and 20 Nov");
+  // No items at all: still eight quiet weeks, not an empty chart.
+  assert.deepEqual(weekSeries([], "2026-11-25", 8).map((p) => p.done), [0, 0, 0, 0, 0, 0, 0, 0]);
+  // The words leave out a zero total and never mention a missed week.
+  assert.equal(trendSummary([{ open: 3, done: 0 }, { open: 2, done: 0 }]), "Open items went from 3 to 2 over 2 weeks");
+  assert.equal(trendSummary(w), "Open items went from 2 to 1 over 8 weeks; 2 finished");
+  assert.equal(trendSummary([]), "");
 });
