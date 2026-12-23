@@ -17,6 +17,7 @@ const MAIL_TOKEN = "__JARVIS_MAIL_TOKEN__"; // can read your reports and mark th
 const MAIL_TO = "__JARVIS_MAIL_TO__";       // empty = the Google account that runs this script (you)
 const MAIL_SINCE_KEY = "jarvis.mail.since";       // reports created before this time are never emailed
 const MAIL_UNCONFIRMED_KEY = "jarvis.mail.unconfirmed"; // sent, but the site didn't hear about it yet
+const MAIL_FIX_SCOPES = "Google hasn't given this script every permission it needs. Run installReports again and, on Google's screen, tick Select all (or every box, including \"Connect to an external service\"). If no screen appears, remove the script's access at myaccount.google.com/connections, then run it again.";
 const MAIL_FIX_TOKEN = "On your Mac, run `cd app && node scripts/setup.mjs mail` in the Jarvis folder, paste the new script here over this one, save, and run installReports again.";
 
 /** Sends one test email, then checks every 15 minutes and emails each report that reaches the site from now on. */
@@ -77,6 +78,8 @@ function sendJarvisReports() {
 
 /** The test email: the newest report, subject marked "[Test]", not marked as emailed on the site. */
 function sendTestReport_() {
+  // Google lets you allow some permissions and refuse others; this asks again for any that are missing.
+  if (typeof ScriptApp.requireAllScopes === "function") ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   if (MAIL_TOKEN.indexOf("__") === 0 || MAIL_JARVIS_URL.indexOf("__") === 0)
     throw new Error("This is the blank template. " + MAIL_FIX_TOKEN);
   const r = fetchJson_("/api/mail/test").report;
@@ -95,6 +98,7 @@ function fetchJson_(path) {
   try {
     res = UrlFetchApp.fetch(MAIL_JARVIS_URL + path, { headers: { Authorization: "Bearer " + MAIL_TOKEN }, muteHttpExceptions: true, followRedirects: false });
   } catch (e) {
+    if (/permission/i.test(e.message)) throw new Error(MAIL_FIX_SCOPES);
     throw new Error("Couldn't reach Jarvis at " + MAIL_JARVIS_URL + " (" + e.message + "). Check the site opens in your browser, then run it again.");
   }
   const code = res.getResponseCode();
