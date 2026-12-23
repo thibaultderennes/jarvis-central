@@ -44,6 +44,10 @@ function defaults() {
   ex.project_setup = { auto_on_load: true, auto_on_update: true, cooldown_days: 7, check_minutes: 60, model: null, ...(ex.project_setup || {}) };
   // Daily cap on headless Claude runs (agent/runcap.mjs): a loop can't use up the plan or an API budget. 0 = no cap.
   ex.worker = { max_runs_per_day: 40, ...(ex.worker || {}) };
+  // Plan, build, check in one run (agent/modelsplit.mjs): the top model plans and reviews, worker.build_model builds.
+  ex.worker = { plan_build_check: true, plan_model: "opus", ...ex.worker };
+  // Weekly reviews: a cheaper model drafts, the top model checks against the evidence, in the same run.
+  ex.reviews = { draft_check: true, draft_model: "sonnet", check_model: "opus", ...(ex.reviews || {}) };
   // Report emails (google/Mail.template.gs): `cd app && node scripts/setup.mjs mail` (or `mail-types`) sends these to the site.
   ex.mail = { reports: true, types: ["project", "recap", "coaching", "jarvis", "security", "screening", "analysis", "routine-trial"], to: "", ...(ex.mail || {}) };
   // FYI inbox replies opened this many days ago are marked treated by the worker (agent/inbox.mjs); 0 = off.

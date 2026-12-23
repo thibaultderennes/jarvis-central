@@ -6,6 +6,12 @@
    secret iCal links; publishes the week plan for Google (Apps Script) and Apple (subscription feed).
 2. **Mac agent** `agent/` — Node scripts run by launchd (or cron) on the owner's machine:
    - `worker.mjs` every `worker.interval_seconds` (an hour by default; `jarvis check` or the Jarvis Check Now app runs one at once): picks up inbox messages, runs `claude -p` in the project, replies. Its heartbeat reports `interval_s`; the site counts the worker offline after two missed passes.
+     A build (`worker.plan_build_check`, default on) is **plan, build, check in one run** (`agent/modelsplit.mjs`): the
+     main session on `worker.plan_model` (default `opus`) plans, hands the editing to the `jarvis-builder` subagent
+     (`--agents`, on `worker.build_model`, default `sonnet`) with a task file outside the worktree
+     (`~/.cache/jarvis/builds/<id>/task.md`, the full prompt), reviews `git diff origin/<base>...HEAD`, sends problems
+     back once, and ends its reply with `## Plan` and `## Review`; the worker moves those into a **Plan / Review**
+     section of the PR body (`splitReply`, `planReviewSection`) and records `meta.models` on the message.
    - `plan.mjs` weekly (default Sunday 17:00): plans next week around the calendar, sized from the last 2 weeks
      (`planner.adapt`, `agent/adapt.mjs`: planned vs done per project and an hours check in the plan notes; `apply` caps idle projects).
    - `rollover.mjs` daily, from the worker (first pass after `planner.rollover_at` on a work day, stamped in the cache):
@@ -15,6 +21,11 @@
      `app/test/rollover.test.mjs`; `node agent/rollover.mjs --dry-run [--date D] [--fixture F]`. Rule: `docs/config.md`.
    - `weekly.mjs` weekly (default Monday 05:00): advisor reviews per project, recap, coaching, Jarvis usage review
      (fed the week's click aggregate from `GET /api/agent/usage`), then prunes click events past `usage.retention_days`.
+     Each report with tools is **draft, then check in one run** (`reviews.draft_check`, default on): the main session
+     on `reviews.check_model` (`opus`) starts the `jarvis-drafter` subagent on `reviews.draft_model` (`sonnet`) on a
+     task file next to the bundle (`<kind>.task.md`), then checks every claim against the bundle and sharpens the Top 3
+     before the JSON is posted. The synthesis has no tools and runs on the check model alone. A skill the drafter
+     opened counts (`skillUse` reads the subagent transcripts too), so no follow-up run is needed for it.
      Every report loads the **reviews skill pack** (pinned in `agent/skillpacks.mjs` `REVIEW_SOURCES`, one set per
      report in `REVIEW_SETS`, all MIT): stop-slop on every report as the last pass; CEO + gstack openclaw ceo-review
      (one scope mode, one thing to stop); PO + north-star-metric; synthesis + strategy-red-team ("Fails if", kill
@@ -38,12 +49,13 @@
      usage, calendars, a few metrics and audits timings) are written, with the same type as the value they replace;
      anything that points at a file, folder or command stays a hand edit, and so does every key in its `NEVER` list —
      the switches that would grant the tool a capability (`worker.allow_build`, `reviews.repo_scout`,
-     `project_setup.auto_on_load` / `auto_on_update`, `calendars.write_*`), in either direction, and the daily run
-     cap `worker.max_runs_per_day`. The worker checks every pass.
+     `project_setup.auto_on_load` / `auto_on_update`, `calendars.write_*`), in either direction, the daily run
+     cap `worker.max_runs_per_day` and the model split (`worker.plan_build_check`, `worker.plan_model`,
+     `reviews.draft_check`, `reviews.draft_model`, `reviews.check_model`). The worker checks every pass.
    - `runcap.mjs`: the daily cap on headless Claude runs (`worker.max_runs_per_day`, default 40, 0 = no cap). Every
      `runClaude` (agent/claude.mjs) takes one run from the local day's count in `~/.cache/jarvis/runs-today.json`
      first and is refused with `.capped` once the cap is reached (only the one-turn sign-in check in `preflight.mjs`
-     is not counted). Past the cap the worker starts nothing: messages stay `new`, a build item goes back to the queue,
+     is not counted). A subagent (`--agents`) is part of its run and never counts on its own. Past the cap the worker starts nothing: messages stay `new`, a build item goes back to the queue,
      pending items stay pending and the Monday run waits; all of it runs on the first pass of the next day. `doctor.mjs`
      shows today's count against the cap.
    - `projectdir.mjs`: `dirRefusal`/`insideRoot`: a project's folder is used (run in, built in, merged from, written

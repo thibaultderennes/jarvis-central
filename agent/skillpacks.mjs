@@ -57,7 +57,8 @@ export function preparePack(name, sources, description = "") {
 
 /**
  * Which of `required` skills a finished run actually opened: a Read of the skill's SKILL.md (or any file in its folder)
- * or a Skill tool call for it, found in the run's Claude Code transcript (~/.claude/projects/<cwd>/<session>.jsonl).
+ * or a Skill tool call for it, found in the run's Claude Code transcript (~/.claude/projects/<cwd>/<session>.jsonl) or
+ * a subagent's (<session>/subagents/*.jsonl).
  * Returns { used, missing, found } — found=false when the transcript couldn't be read (then nothing is reported missing).
  */
 export function skillUse(sessionId, pack, required = Object.keys(pack?.skills || {})) {
@@ -68,9 +69,14 @@ export function skillUse(sessionId, pack, required = Object.keys(pack?.skills ||
   try { for (const d of fs.readdirSync(root)) { const f = path.join(root, d, `${sessionId}.jsonl`); if (fs.existsSync(f)) { file = f; break; } } } catch {}
   if (!file) return out;
   out.found = true;
+  // A subagent of the run (the builder or drafter, agent/modelsplit.mjs) writes its own transcript under
+  // <session>/subagents/: a skill it opened counts for the run, so the run isn't sent a follow-up for it.
+  const subDir = path.join(file.replace(/\.jsonl$/, ""), "subagents");
+  let files = [file];
+  try { files = [file, ...fs.readdirSync(subDir).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(subDir, f))]; } catch {}
   const seen = new Set();
   const dirs = Object.fromEntries(Object.entries(pack.skills).map(([n, p]) => [n, path.dirname(p)]));
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+  for (const line of files.flatMap((f) => { try { return fs.readFileSync(f, "utf8").split("\n"); } catch { return []; } })) {
     if (!line.includes("tool_use")) continue;
     let d; try { d = JSON.parse(line); } catch { continue; }
     for (const c of d.message?.content || []) {
