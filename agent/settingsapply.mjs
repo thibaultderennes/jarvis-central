@@ -23,7 +23,9 @@ export const ALLOWED = ["planner", "reviews", "worker", "project_setup", "usage"
 export const NEVER = ["worker.allow_build", "reviews.repo_scout", "project_setup.auto_on_load", "project_setup.auto_on_update",
   "calendars.write_google", "calendars.write_apple_feed",
   // The spend limit (audit H 8.6): raising or removing it would let a loop use more of the plan than the owner chose.
-  "worker.max_runs_per_day"];
+  "worker.max_runs_per_day",
+  // Which model does what (agent/modelsplit.mjs): turning the split off or naming a costlier model spends more.
+  "worker.plan_build_check", "worker.plan_model", "reviews.draft_check", "reviews.draft_model", "reviews.check_model"];
 const KEY = /^[a-z][a-z0-9_]*(?:\.[A-Za-z0-9_-]+){1,4}$/;
 const kind = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 const getPath = (o, parts) => parts.reduce((x, k) => (x && typeof x === "object" && !Array.isArray(x) ? x[k] : undefined), o);
