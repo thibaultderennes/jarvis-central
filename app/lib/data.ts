@@ -415,6 +415,22 @@ export async function markMailed(ids: string[]): Promise<string[]> {
   const rows = await sql()`update reviews set mailed_at = now() where id = any(${ids}::uuid[]) and mailed_at is null returning id`;
   return rows.map((r) => String(r.id));
 }
+/**
+ * The report of the same kind before this one (same type and project, same doc kind and source), without its body
+ * or advisor notes: the email compares its numbers and verdict. Audits mirrored from files go by the file's date.
+ */
+export async function previousReport(r: Pick<Review, "id" | "type" | "project_id" | "meta" | "created_at">): Promise<Review | null> {
+  const kind = typeof r.meta?.kind === "string" ? r.meta.kind : "", source = typeof r.meta?.source === "string" ? r.meta.source : "";
+  const date = typeof r.meta?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.meta.date.slice(0, 10)) ? r.meta.date.slice(0, 10) : "";
+  const rows = date
+    ? await sql()`select id, type, project_id, week_start, title, verdict, headline, '' as body_md, meta - 'tabs' as meta, created_at from reviews
+        where type = ${r.type} and project_id is not distinct from ${r.project_id} and coalesce(meta->>'kind', '') = ${kind} and coalesce(meta->>'source', '') = ${source}
+        and id <> ${r.id} and left(coalesce(meta->>'date', ''), 10) < ${date} order by meta->>'date' desc, created_at desc limit 1`
+    : await sql()`select id, type, project_id, week_start, title, verdict, headline, '' as body_md, meta - 'tabs' as meta, created_at from reviews
+        where type = ${r.type} and project_id is not distinct from ${r.project_id} and coalesce(meta->>'kind', '') = ${kind} and coalesce(meta->>'source', '') = ${source}
+        and id <> ${r.id} and created_at < ${r.created_at} and verdict is distinct from 'failed' order by created_at desc limit 1`;
+  return rows[0] ? normReview(rows[0]) : null;
+}
 /** The newest reports, newest first (the test email of GET /api/mail/test picks the first of a mailed kind). */
 export async function newestReports(limit = 50): Promise<Review[]> {
   const rows = await sql()`select * from reviews order by created_at desc limit ${Math.min(limit, 200)}`;
