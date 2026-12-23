@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Installs the `jarvis` Claude Code skill (~/.claude/skills/jarvis/SKILL.md) from skills/jarvis/SKILL.md.template,
+// copies every other skill folder under skills/ (one with a plain SKILL.md, e.g. plan-build-check) to ~/.claude/skills/<name>/,
 // and shows the block to add to ~/.claude/CLAUDE.md so every session knows about the dashboard.
 //   node agent/install-skill.mjs            install the skill, print the CLAUDE.md block
 //   node agent/install-skill.mjs --write    also insert/replace that block in ~/.claude/CLAUDE.md (between markers)
@@ -15,6 +16,16 @@ const dest = path.join(HOME, ".claude", "skills", "jarvis", "SKILL.md");
 fs.mkdirSync(path.dirname(dest), { recursive: true });
 fs.writeFileSync(dest, fill(tpl));
 console.log(`✓ skill installed: ${dest}`);
+
+// Plain skills: no placeholders, copied as they are (an existing copy is replaced, other files in it are left).
+const skillsDir = path.join(JARVIS_ROOT, "skills");
+for (const e of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+  const src = path.join(skillsDir, e.name);
+  if (!e.isDirectory() || e.name === "jarvis" || !fs.existsSync(path.join(src, "SKILL.md"))) continue;
+  const to = path.join(HOME, ".claude", "skills", e.name);
+  fs.cpSync(src, to, { recursive: true });
+  console.log(`✓ skill installed: ${path.join(to, "SKILL.md")}`);
+}
 
 const START = "<!-- jarvis:start -->", END = "<!-- jarvis:end -->";
 const block = `${START}

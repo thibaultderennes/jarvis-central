@@ -28,7 +28,7 @@ API contract: `../docs/architecture.md`.
 | `install.sh` / `uninstall.sh` | Load / remove the launchd jobs (macOS) |
 | `doctor.mjs` | Checks prerequisites, config, secrets, API and jobs; says how to fix each problem |
 | `security-check.mjs` | Probes your deployment and repo for the security basics (safe: no writes, no brute force) |
-| `install-skill.mjs` | Installs the `jarvis` Claude Code skill; `--write` adds the Jarvis block to `~/.claude/CLAUDE.md` |
+| `install-skill.mjs` | Installs the Claude Code skills in `skills/` (`jarvis`, `plan-build-check`); `--write` adds the Jarvis block to `~/.claude/CLAUDE.md` |
 | `claude.mjs` / `lib.mjs` | Shared helpers (headless claude runner, config, API client, lock, log, dates) |
 
 ## Setup

@@ -33,4 +33,4 @@ Removing Jarvis means removing it from each place it runs. In order:
 6. On Google: in the Apps Script project, delete the time trigger, then the project; in Google Calendar, reset any
    *secret address in iCal format* you gave Jarvis.
 7. On Apple: remove the Jarvis calendar subscription.
-8. In Claude Code: remove the `jarvis` skill from `~/.claude/skills` and the Jarvis block from `~/.claude/CLAUDE.md`.
+8. In Claude Code: remove the `jarvis` and `plan-build-check` skills from `~/.claude/skills` and the Jarvis block from `~/.claude/CLAUDE.md`.

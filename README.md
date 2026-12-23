@@ -74,7 +74,7 @@ Found a bug or have an idea? Open an issue: see [`CONTRIBUTING.md`](CONTRIBUTING
 | `agent/` | The Mac side: CLI, inbox worker, Sunday planner, Monday reviews, project scaffolding, doctor, security check |
 | `personas/` | Default CEO / CMO / PO advisor prompts (projects can override them) |
 | `templates/` | `CLAUDE.md` and `PRD.md` templates for your projects |
-| `skills/` | The `jarvis` skill for Claude Code sessions |
+| `skills/` | Claude Code skills: `jarvis` (the dashboard from any session) and `plan-build-check` (big work planned and checked on the top model, built by cheaper subagents) |
 | `google/` | Apps Scripts: the week plan into Google Calendar, and each new report emailed to you |
 | `docs/` | Architecture and API, conventions, configuration, security, updating |
 
