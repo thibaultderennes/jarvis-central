@@ -106,6 +106,9 @@
 .cs-view { position: relative; height: clamp(360px, 62vh, 760px); background: var(--paper); cursor: grab; touch-action: none; user-select: none; outline-offset: -2px; }
 .cs-view:active { cursor: grabbing; }
 .cs-view .iso-svg { width: 100%; height: 100%; }
+/* During a gesture the scene moves as one picture (ColonyStage preview()): drawn past its edges so a drag doesn't show
+   blank borders, clipped by the view, scaled from the top-left corner. */
+.cs-view { overflow: clip; } .cs-view .iso-svg { overflow: visible; transform-origin: 0 0; will-change: transform; }
 .cs-tip { position: absolute; z-index: 3; transform: translate(12px, -32px); padding: 4px 8px; font-size: 12px; font-weight: 600; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; pointer-events: none; white-space: nowrap; }
 .colony .shade { fill: #000; opacity: .16; } .colony .yard { fill: var(--path); opacity: .55; }
 .colony .patch { fill: #000; opacity: .05; } .colony .patch.p1 { fill: #fff; opacity: .05; } .colony .patch.p2 { opacity: .08; }
@@ -133,7 +136,7 @@
 .colony .sel-ring { fill: none; stroke: transparent; stroke-width: 3; stroke-dasharray: 10 6; }
 .colony .vil:hover .sel-ring { stroke: #fff8; } .colony .vil.sel .sel-ring { stroke: var(--signal); animation: march 1.2s linear infinite; }
 .colony .vil.paused { opacity: .8; } .colony .bn { pointer-events: none; }
-.cs.still .colony *, .cs.still .colony { animation-play-state: paused !important; }
+.cs.still .colony *, .cs.still .colony, .cs-view[data-moving] .colony *, .cs-view[data-moving] .colony { animation-play-state: paused !important; }
 @keyframes ripple { 0% { opacity: 0; transform: translateX(-6px); } 40% { opacity: .7; } 100% { opacity: 0; transform: translateX(8px); } }
 @keyframes wave { 0%, 100% { transform: skewY(-7deg); } 50% { transform: skewY(7deg) scaleX(.92); } }
 @keyframes puff { 0% { opacity: 0; transform: translate(0, 0) scale(.5); } 20% { opacity: .75; } 100% { opacity: 0; transform: translate(10px, -34px) scale(1.7); } }
@@ -304,3 +307,17 @@
 .cs-zoom { position: absolute; z-index: 2; right: 12px; bottom: 12px; display: flex; gap: 4px; cursor: default; } .cs-zoom .chip { background: var(--surface); min-width: 28px; }
 @media (max-width: 760px) { .cs-view .cs-mini { display: none; } }
 .cs-panel .cs-log { position: static; width: auto; display: flex; } .cs-panel .cs-log li { animation: none; background: none; }
+
+/* Pan buttons (WCAG 2.5.7: a single-pointer way to move the map) and a 24 px minimum target for every map control
+   (WCAG 2.5.8). Map buttons are 32 px; text buttons in the panel are at least 24 px tall. */
+.cs-pan { position: absolute; z-index: 2; left: 12px; bottom: 12px; display: grid; grid-template-columns: repeat(3, 32px); grid-template-rows: repeat(3, 32px); cursor: default; }
+.cs-pan .chip { display: grid; place-items: center; padding: 0; min-width: 32px; min-height: 32px; background: var(--surface); font-size: 14px; line-height: 1; }
+.cs-pan .pan-up { grid-area: 1 / 2; } .cs-pan .pan-left { grid-area: 2 / 1; } .cs-pan .pan-right { grid-area: 2 / 3; } .cs-pan .pan-down { grid-area: 3 / 2; }
+.cs-zoom .chip { min-width: 32px; min-height: 32px; }
+.cs-view .cs-mini .mm { width: 24px; height: 24px; margin: -12px 0 0 -12px; transform: none; border: 0; border-radius: 4px; background: none; box-shadow: none; }
+.cs-view .cs-mini .mm::before { content: ""; position: absolute; inset: 4px; border-radius: 4px; transform: rotate(45deg); border: 2px solid var(--surface); background: var(--pc, var(--ink-3)); }
+.cs-view .cs-mini .mm.t-bad::before { box-shadow: 0 0 0 2px var(--bad); } .cs-view .cs-mini .mm.t-warn::before { box-shadow: 0 0 0 2px var(--signal); } .cs-view .cs-mini .mm[aria-pressed="true"]::before { border-color: var(--ink); }
+.cs-view .cs-mini .mm:focus-visible { outline: 2px solid var(--signal); outline-offset: 0; }
+.cs :is(.cs-back, .cs-go, .cs-pin-n, .cs-list button, .cs-crates button, .cs-set-p label, .cs-slots select, .cs-acts input, .cs-acts select) { min-height: 24px; }
+.cs-back, .cs-pin-n, .cs .cs-go { display: inline-flex; align-items: center; } .cs-more summary { padding: var(--s-1) 0; }
+.cs-time input[type="range"] { min-height: 24px; }

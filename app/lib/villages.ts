@@ -315,9 +315,42 @@ export const SHIPMENTS = {
 } as const;
 export type Slot = keyof typeof SHIPMENTS;
 export type Choices = Partial<Record<Slot, string>>;
-/** A stored choice, if it is a real option and its slot is earned; otherwise nothing (the default shows). */
-export function validChoices(raw: unknown, weeks: number): Choices {
+/**
+ * The stored choices that are real options. A slot can only be chosen once it is earned (setMapChoice checks), and a
+ * choice then stays, even if the count of weeks later drops (a due date moved earlier, an item reopened or deleted):
+ * nothing earned is taken back.
+ */
+export function validChoices(raw: unknown): Choices {
   const out: Choices = {}, o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  for (const k of Object.keys(SHIPMENTS) as Slot[]) { const v = o[k]; if (typeof v === "string" && SHIPMENTS[k].options.includes(v) && weeks >= SHIPMENTS[k].at) out[k] = v; }
+  for (const k of Object.keys(SHIPMENTS) as Slot[]) { const v = o[k]; if (typeof v === "string" && SHIPMENTS[k].options.includes(v)) out[k] = v; }
   return out;
+}
+
+export type SlotView = { key: Slot; label: string; at: number; options: string[]; open: boolean; value: string };
+/**
+ * The shipment slots as the panel shows them: open once the weeks are reached or once something was chosen for it.
+ * A closed slot says how many weeks are left, never how many were missed.
+ */
+export function shipmentSlots(weeks: number, choices: Choices, landmark: string): SlotView[] {
+  const n = Math.max(0, Math.floor(weeks || 0));
+  return (Object.keys(SHIPMENTS) as Slot[]).map((k) => ({
+    key: k, label: SHIPMENTS[k].label, at: SHIPMENTS[k].at, options: [...SHIPMENTS[k].options],
+    open: n >= SHIPMENTS[k].at || !!choices[k], value: choices[k] || (k === "landmark" ? landmark : ""),
+  }));
+}
+
+/** The shipments heading: a count of weeks that only grows, and no zero ("0 weeks") before the first one. */
+export function shipmentsTitle(weeks: number): string {
+  const n = Math.max(0, Math.floor(weeks || 0));
+  return n ? `Shipments · ${n} week${n === 1 ? "" : "s"} with on-time work` : "Shipments · your first week with on-time work earns a choice";
+}
+
+/**
+ * The replay chart's words: open items then and now, and what was finished. A week with nothing finished adds
+ * nothing; the total is left out when it is zero, and no week is ever called missed.
+ */
+export function trendSummary(series: { open: number; done: number }[]): string {
+  if (!series.length) return "";
+  const first = series[0].open, last = series[series.length - 1].open, done = series.reduce((a, p) => a + Math.max(0, p.done), 0);
+  return `Open items went from ${first} to ${last} over ${series.length} weeks${done ? `; ${done} finished` : ""}`;
 }

@@ -152,7 +152,7 @@ export default async function MapView({ at = null, full = false }: { at?: string
       shop: shopState(snaps, t), homes: homesState(snaps),
       workshop: workshopState(its, !!p?.site?.code),
       paused: !!p?.paused_at, openItems,
-      ...(() => { const weeks = onTimeWeeks(datedBy.get(r.id) || []); return { earnedWeeks: weeks, choices: validChoices(stored?.value?.[r.id], weeks) }; })(),
+      ...(() => { const weeks = onTimeWeeks(datedBy.get(r.id) || []); return { earnedWeeks: weeks, choices: validChoices(stored?.value?.[r.id]) }; })(),
       mail: (() => { const m = waiting.filter((x) => x.project_id === r.id); return { count: m.length, needs: m.filter((x) => x.status === "needs_you").length, first: (m.find((x) => x.status === "needs_you") || m[0])?.text?.slice(0, 120) || "" }; })(),
       claude: {
         working: open.filter((x) => x.build_status === "working").map((x) => x.title),

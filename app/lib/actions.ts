@@ -6,7 +6,7 @@ import { requireSession } from "./auth";
 import { isAutomatedUA } from "./automation";
 import { sql } from "./db";
 import * as D from "./data";
-import { isDate, today } from "./time";
+import { isDate, isoInTZ, today } from "./time";
 import { normBlockedBy, wouldCycle } from "./sqlbuild";
 import { defaultTab, isTab, sanitizeLayout, sanitizeTab } from "./dashLayout";
 import { normSiteUrl, websiteKind } from "./website";
@@ -722,12 +722,17 @@ export async function savePrefs(p: Prefs) {
 /** A settlement's earned choice (landmark, square, banners). Stored per project in kv "map.choices"; the map ignores a choice that isn't earned. */
 export async function setMapChoice(project_id: string, slot: string, value: string): Promise<{ error?: string }> {
   await requireSession();
-  const { SHIPMENTS } = await import("./villages");
+  const { SHIPMENTS, onTimeWeeks } = await import("./villages");
   if (!ID_OK(project_id) || !(slot in SHIPMENTS)) return { error: "Unknown choice." };
   const def = SHIPMENTS[slot as keyof typeof SHIPMENTS];
   if (value && !def.options.includes(value)) return { error: "Unknown option." };
   const all = ((await D.kvGet<Record<string, Record<string, string>>>("map.choices"))?.value || {}) as Record<string, Record<string, string>>;
   const mine = { ...(all[project_id] || {}) };
+  // A slot opens at its number of weeks; once something is chosen it stays open (validChoices), so check only the first pick.
+  if (value && !mine[slot]) {
+    const weeks = onTimeWeeks((await D.getItems({ project: project_id })).map((i) => ({ status: i.status, due: i.due, done_on: i.done_at ? isoInTZ(new Date(i.done_at)) : null })));
+    if (weeks < def.at) return { error: `${def.label} opens after ${def.at} weeks with on-time work.` };
+  }
   if (value) mine[slot] = value; else delete mine[slot];
   await D.kvSet("map.choices", { ...all, [project_id]: mine });
   done();

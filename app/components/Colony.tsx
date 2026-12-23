@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { partChip, partHref, plotStatus, type Village } from "@/components/Villages";
 import { Box, Roof, Tree, P, pts, TW, TH, ZH, PLOT, GAP, NAME, ORDER } from "@/components/iso";
 import ColonyStage, { type StageVillage } from "@/components/ColonyStage";
-import { hash, landmarkFor, rng, SHIPMENTS, type PartKey, type Season, type Slot } from "@/lib/villages";
+import { hash, landmarkFor, rng, shipmentSlots, type PartKey, type Season } from "@/lib/villages";
 import { fmtDate } from "@/lib/time";
 
 type El = { depth: number; el: ReactNode };
@@ -375,7 +375,7 @@ export default function Colony({ villages, today, now, season, seasonSouth, past
       claude: v.claude && (v.claude.working.length || v.claude.waiting.length || v.claude.failed.length) ? v.claude : null,
       series: v.series || [], landmark: `${landmarkFor(v.id)}, ${v.milestones || 0} deadline${v.milestones === 1 ? "" : "s"} behind you`,
       lens: lensOf(v), mail: v.mail?.count ? v.mail : null, weeks: v.earnedWeeks || 0, paused: !!v.paused,
-      slots: (Object.keys(SHIPMENTS) as Slot[]).map((sl) => ({ key: sl, label: SHIPMENTS[sl].label, at: SHIPMENTS[sl].at, options: [...SHIPMENTS[sl].options], value: v.choices?.[sl] || (sl === "landmark" ? landmarkFor(v.id) : "") })),
+      slots: shipmentSlots(v.earnedWeeks || 0, v.choices || {}, landmarkFor(v.id)),
       numbers: !v.shop.built || !v.homes.built,
       events: (v.events || []).slice(0, 6).map((e) => ({ id: e.id, kind: e.kind, text: e.text, ago: e.ago, part: e.part, at: e.at })),
       parts: ORDER.map((p) => ({ key: p, name: NAME[p], ...partChip(v, p), href: partHref(v, p) })) }; });
