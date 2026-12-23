@@ -191,7 +191,7 @@ if (cmd === "secrets") {
   console.log(`✓ Script written to google/Mail.gs${copied ? " and copied to your clipboard" : " (copy it from there)"}.`);
   console.log(`\nNow, in the new Apps Script project ${opened ? "that just opened" : `at ${NEW_PROJECT}`} (keep it separate from the calendar one):`);
   console.log("  1. Select everything in Code.gs, paste (⌘V), and save (⌘S).");
-  console.log("  2. Choose installReports in the function menu, press Run, and allow Gmail when Google asks.");
+  console.log("  2. Choose installReports in the function menu, press Run, and allow access when Google asks: tick Select all.");
   console.log("  3. Check your inbox for the [Test] email.");
   console.log("\nRunning this again replaces the token: paste the new script over the old one and run installReports.");
 } else if (cmd === "mail-types") {

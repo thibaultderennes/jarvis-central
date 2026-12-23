@@ -88,7 +88,7 @@ Ask if they want each new report (project reviews, the recap, audits, screenings
 If yes, from `app/`: `node scripts/setup.mjs mail`. No Vercel step and no redeploy: it registers a new token's hash
 (and `mail.types`) with the site through the agent API, writes a filled-in script (`google/Mail.gs`, gitignored),
 copies it to the clipboard and opens a **new** Apps Script project (keep it separate from the calendar one). The owner
-then: (1) selects everything in Code.gs, pastes, saves; (2) runs `installReports` and allows Gmail; (3) sees a
+then: (1) selects everything in Code.gs, pastes, saves; (2) runs `installReports` and allows access, ticking **Select all** on Google's screen (a box left unticked, such as "Connect to an external service", stops the script; it then asks again or says what to do); (3) sees a
 `[Test]` email arrive (the newest report). Emails go from their Google account to the same address (or to `mail.to`);
 only reports that arrive after `installReports` are sent. `testReports` resends the test, `stopReports` turns them off.
 
