@@ -1,0 +1,35 @@
+Jarvis Central · Jarvis review · Week of December 14, 2026
+Jarvis · week of December 14
+
+You opened the site twice and decided none of the five settings
+
+Page views 14 · Clicks 9 · Inbox messages 2 · Site actions 3 · Settings suggested 2 · Tool changes filed 2
+
+YOUR SETTINGS
+1. Example Shop: pause the project until a vendor answers.
+2. Set metrics.skip to [example-blog]. Example Blog has had no numbers for six weeks.
+   Apply on the site sets metrics.skip to ["example-blog"].
+
+THE REPORT
+
+## How it was used
+- Two visits. 14 page views, 9 clicks.
+
+## Your settings
+Follow-through: none of last week's entries was decided.
+
+Decided: two entries, down from five.
+
+## Tool changes
+### The inbox shows what waits for the owner
+- Problem: messages wait unseen.
+
+### Reviews shrink after ignored weeks
+- Problem: long reviews go unread.
+
+Run: $1.20.
+
+Open on the site: https://jarvis.example.test/reviews?id=d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f7a
+Discuss or adjust with Claude: https://jarvis.example.test/reviews?id=d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f7a#thread-d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f7a
+
+To stop these emails, run stopReports in your Apps Script project.

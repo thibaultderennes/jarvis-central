@@ -9,7 +9,12 @@
     "verdict": null,
     "headline": "A strong build week on two projects; the third stood still and one review failed",
     "created_at": "2026-12-21T10:40:00.000Z",
-    "meta": { "cost_usd": 0.31, "failed": ["example-blog"] },
-    "body_md": "## The week in one line\nYou finished **61%** of the checklist items due this week (11 of 18), up from 48%.\n\n## By project\n| Project | Verdict | Done | Note |\n|---|---|---|---|\n| Example Shop | at risk | 7 | vendors block the launch |\n| Example API | on track | 4 | audit fixes underway |\n| Example Blog | — | 0 | review failed |\n\n## Personal\n- 9 of 12 personal todos done.\n- Focus time: 21h planned, 17h used.\n\n## Top 3 for this week\n1. Example Shop: get the vendor answers by Friday.\n2. Example API: ship the H2.1 rate limit.\n3. Re-run the Example Blog review (it failed on Monday).\n\n## Reviews that failed\n- Example Blog: the run timed out after 25 minutes"
+    "meta": {
+      "cost_usd": 0.31,
+      "failed": [
+        "example-blog"
+      ]
+    },
+    "body_md": "## Last week's Top 3\n### Example Shop\n1. **Done** · `vendor-followup`: email both vendors.\n2. **Ignored** · new item: Move the launch date.\n### Example API\n1. **Started** · `rate-limit`: ship H2.1.\n\n## The week in one line\nYou finished **61%** of the checklist items due this week (11 of 18), up from 48%.\n\n## By project\n| Project | Verdict | Done | Note |\n|---|---|---|---|\n| Example Shop | at risk | 7 | vendors block the launch |\n| Example API | on track | 4 | audit fixes underway |\n| Example Blog | — | 0 | review failed |\n\n## Personal\n- 9 of 12 personal todos done.\n- Focus time: 21h planned, 17h used.\n\n## Top 3 for this week\n1. Example Shop: get the vendor answers by Friday.\n2. Example API: ship the H2.1 rate limit.\n3. Re-run the Example Blog review (it failed on Monday).\n\n## Reviews that failed\n- Example Blog: the run timed out after 25 minutes"
   }
 }

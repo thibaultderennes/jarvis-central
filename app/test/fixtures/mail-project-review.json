@@ -1,5 +1,9 @@
 {
-  "project": { "id": "example-shop", "name": "Example Shop", "color": "p2" },
+  "project": {
+    "id": "example-shop",
+    "name": "Example Shop",
+    "color": "p2"
+  },
   "review": {
     "id": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
     "type": "project",
@@ -10,17 +14,118 @@
     "headline": "Checkout shipped, but the launch date now depends on two unanswered vendor emails",
     "created_at": "2026-12-21T10:12:00.000Z",
     "meta": {
-      "done": 7, "slipped": 2, "overdue": 3, "commits": 41, "prs": 6, "prs_merged": 5, "sessions": 12, "active_minutes": 545,
-      "cost_usd": 0.87, "duration_s": 214, "runner": "local",
-      "metrics": { "visitors": 1840, "signups": 63, "conversion_pct": 3.42 },
-      "follow_through": { "done": 1, "started": 1, "ignored": 1 },
-      "words": { "before": 1210, "after": 860 },
-      "proposals": [{ "title": "Email both packaging vendors with a Friday deadline", "section": "decide", "owner": "founder", "estimate_minutes": 20 }],
+      "done": 7,
+      "slipped": 2,
+      "overdue": 3,
+      "commits": 41,
+      "prs": 6,
+      "prs_merged": 5,
+      "sessions": 12,
+      "active_minutes": 545,
+      "cost_usd": 0.87,
+      "duration_s": 214,
+      "runner": "local",
+      "metrics": {
+        "visitors": 1840,
+        "signups": 63,
+        "conversion_pct": 3.42
+      },
+      "follow_through": {
+        "done": 1,
+        "started": 1,
+        "ignored": 1
+      },
+      "words": {
+        "before": 1210,
+        "after": 860
+      },
+      "proposals": [
+        {
+          "title": "Email both packaging vendors with a Friday deadline",
+          "detail": "Both vendors have a written deadline and a named fallback. Done when one answers with a minimum order and a lead time.",
+          "section": "decide",
+          "owner": "founder",
+          "estimate_minutes": 20
+        },
+        {
+          "title": "Move the launch date in PRD.md if no vendor answers by Friday",
+          "detail": "PRD.md shows the new date and why. Done when the milestone moved on the site.",
+          "section": "plan",
+          "owner": "both",
+          "estimate_minutes": 15
+        },
+        {
+          "title": "Add a pre-order counter to the landing page",
+          "detail": "The landing page shows the number of pre-orders, refreshed daily.",
+          "section": "build",
+          "owner": "claude",
+          "estimate_minutes": null
+        }
+      ],
       "tabs": [
-        { "key": "ceo", "label": "CEO", "body_md": "## Where the money is\nRevenue is still zero; the **pre-order list** is the only demand signal (63 sign-ups).\n\n- Price test: keep it, but run it on the pre-order page, not in ads.\n- The supplier risk is the business risk this month." },
-        { "key": "po", "label": "Product owner", "body_md": "## Scope\n| Item | Status | Note |\n|---|---|---|\n| `checkout-v2` | done | merged in #112 |\n| `ship-rates` | open | blocked by the vendor answer |\n\nCut `gift-wrap` from the launch: nobody asked for it." }
-      ]
+        {
+          "key": "ceo",
+          "label": "CEO",
+          "body_md": "## Where the money is\nRevenue is still zero; the **pre-order list** is the only demand signal (63 sign-ups).\n\n- Price test: keep it, but run it on the pre-order page, not in ads.\n- The supplier risk is the business risk this month.",
+          "verdict": "at-risk",
+          "headline": "Demand is real but small: 63 sign-ups and no revenue, with the supplier as the one risk."
+        },
+        {
+          "key": "po",
+          "label": "Product owner",
+          "body_md": "## Scope\n| Item | Status | Note |\n|---|---|---|\n| `checkout-v2` | done | merged in #112 |\n| `ship-rates` | open | blocked by the vendor answer |\n\nCut `gift-wrap` from the launch: nobody asked for it.",
+          "verdict": "on-track",
+          "headline": "Checkout v2 is merged; the only open build item waits on a vendor."
+        }
+      ],
+      "skills": {
+        "ceo": {
+          "used": [
+            "ceo-review",
+            "plain-words"
+          ],
+          "missing": []
+        },
+        "po": {
+          "used": [
+            "plain-words"
+          ],
+          "missing": [
+            "north-star"
+          ]
+        }
+      }
     },
     "body_md": "Previous Top 3: 1 done, 1 started, 1 ignored.\n\n## Summary\nThe week moved the code fast (5 of 6 PRs merged, checkout v2 live on staging) while the **business blockers stayed still**. Two items slipped because they wait on vendor replies, not on work.\n\n## Top 3 for this week\n1. Email both packaging vendors with a Friday deadline (`vendor-followup`, 20 min).\n2. new item: Move the launch date in PRD.md if no vendor answers by Friday\n3. Finish `ship-rates` once a vendor answers; until then, nothing else on checkout.\n\n## What happened\n- **Shipped:** checkout v2 ([PR #112](https://github.com/example/shop/pull/112)), the order email template, the refund page.\n- **Slipped:** `ship-rates` and `packaging-order`, both waiting on vendors since December 9.\n  - The second vendor never confirmed the minimum order.\n- 3 items are overdue; the oldest is 9 days late.\n\n## Risks\n> The launch date is in 3 weeks and the packaging lead time is 2.\n\nSee the [checklist](/p/example-shop) for the full list. Data: <script>alert(1)</script> & \"quotes\" stay text.\n\n<details><summary>Passed checks (4)</summary>\n\n- tests green\n</details>"
+  },
+  "previous": {
+    "id": "5e0b1a7d-2a3c-4d4e-9f8a-7b6c5d4e3f2a",
+    "type": "project",
+    "project_id": "example-shop",
+    "week_start": "2026-12-07",
+    "title": "Example Shop · week of December 7",
+    "verdict": "off-track",
+    "headline": "Nothing shipped while the vendor emails sat unanswered",
+    "created_at": "2026-12-14T10:10:00.000Z",
+    "body_md": "",
+    "meta": {
+      "done": 2,
+      "slipped": 4,
+      "overdue": 5,
+      "commits": 12,
+      "prs": 2,
+      "prs_merged": 1,
+      "sessions": 6,
+      "active_minutes": 300,
+      "metrics": {
+        "visitors": 1200,
+        "signups": 40,
+        "conversion_pct": 3.33
+      },
+      "follow_through": {
+        "done": 0,
+        "ignored": 3
+      }
+    }
   }
 }

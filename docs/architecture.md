@@ -442,7 +442,8 @@ title contain every word (case- and accent-insensitive, archived projects left o
 ## Report emails
 The owner's Apps Script (`google/Mail.template.gs`, filled in by `cd app && node scripts/setup.mjs mail`) checks every
 15 minutes and emails each new report from the owner's Google account to the owner. The site renders the email
-(`app/lib/reportMail.ts`: subject, HTML with tables and inline styles, plain text); the script only sends it with
+(`app/lib/reportMail.ts`: subject, HTML with tables and inline styles, plain text; each report is compared with the
+one of its kind before it, `lib/data.ts` `previousReport`, for the change in its numbers); the script only sends it with
 `MailApp` and then reports it sent. Header `Authorization: Bearer <mail token>`: its own token, made on the Mac by
 `setup.mjs mail`; the site keeps only its SHA-256 (kv `mail.token_hash`, compared in constant time) and also accepts
 `JARVIS_MAIL_TOKEN` from the host's env if set. Neither = 401 on everything. A wrong token is logged on the host with

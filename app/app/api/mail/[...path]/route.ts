@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getProjects, kvGet, logActivity, markMailed, newestReports, reportsToMail, type Review } from "@/lib/data";
+import { getProjects, kvGet, logActivity, markMailed, newestReports, previousReport, reportsToMail, type Review } from "@/lib/data";
 import { bearerHashOk, bearerOk } from "@/lib/bearer";
 import { cleanIds } from "@/lib/inbox";
-import { effectiveMailKinds, MAIL_TOKEN_HASH_KEY, MAIL_TYPES_KEY, mailKind, renderReportMail, renderTestMail, shouldMail } from "@/lib/reportMail";
+import { COMPARED_KINDS, effectiveMailKinds, MAIL_TOKEN_HASH_KEY, MAIL_TYPES_KEY, mailKind, renderReportMail, renderTestMail, shouldMail } from "@/lib/reportMail";
 import { BODY_LIMIT, clientIp, readCapped } from "@/lib/request";
 
 // Report emails, for the owner's own Google Apps Script (google/Mail.template.gs). Its token can read the reports
@@ -22,6 +22,8 @@ async function ok(req: NextRequest): Promise<boolean> {
 /** A wrong or missing mail token: recorded in the host's logs with the caller's address, never the token. */
 const rejected = (req: NextRequest, what: string) => console.warn(`mail api: rejected token, ip ${clientIp(req.headers)}, ${what}`);
 const MAX_PER_CALL = 10;
+/** The report before this one, for "since last week" (only for the kinds whose numbers are compared). */
+const before = (r: Review | null) => (r && COMPARED_KINDS.has(mailKind(r)) ? previousReport(r) : Promise.resolve(null));
 const kinds = async () => effectiveMailKinds((await kvGet(MAIL_TYPES_KEY))?.value, process.env.JARVIS_MAIL_TYPES);
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
@@ -36,8 +38,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
     // The newest report of a kind that is mailed (else the newest of any kind), never marked as emailed.
     const [rows, k] = await Promise.all([newestReports(), kinds()]);
     const r = rows.find((x) => k.has(mailKind(x))) || rows[0] || null;
-    const proj = await projectOf();
-    return J({ report: renderTestMail(r, { origin, project: r ? proj(r) : null }) });
+    const [proj, previous] = await Promise.all([projectOf(), before(r)]);
+    return J({ report: renderTestMail(r, { origin, project: r ? proj(r) : null, previous }) });
   }
   if (path !== "reports") return J({ error: "Not found" }, 404);
   const raw = req.nextUrl.searchParams.get("since") || "";
@@ -49,7 +51,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
   const rows = await reportsToMail(new Date(t).toISOString());
   const due = rows.filter((r) => shouldMail(r, k, now));
   const proj = await projectOf();
-  const reports = due.slice(0, MAX_PER_CALL).map((r) => renderReportMail(r, { origin, project: proj(r) }));
+  const batch = due.slice(0, MAX_PER_CALL);
+  const prev = await Promise.all(batch.map(before));
+  const reports = batch.map((r, i) => renderReportMail(r, { origin, project: proj(r), previous: prev[i] }));
   return J({ reports, more: due.length > MAX_PER_CALL });
 }
 
