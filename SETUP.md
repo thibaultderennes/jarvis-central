@@ -93,7 +93,7 @@ then: (1) selects everything in Code.gs, pastes, saves; (2) runs `installReports
 only reports that arrive after `installReports` are sent. `testReports` resends the test, `stopReports` turns them off.
 
 ## Phase 7 — Claude integration
-`node agent/install-skill.mjs` installs the `jarvis` skill and prints a short block for `~/.claude/CLAUDE.md`.
+`node agent/install-skill.mjs` installs the `jarvis` skill and `plan-build-check` (for big work in your own sessions: plan and check on the most capable model, build with cheaper subagents; `/plan-build-check`), and prints a short block for `~/.claude/CLAUDE.md`.
 Ask before running it again with `--write` (it only edits between `<!-- jarvis:start -->` markers).
 Optional: `claude mcp add --scope user jarvis -- node <repo>/agent/mcp.mjs` lets any Claude Code session tick items
 and todos through the Jarvis MCP server.
