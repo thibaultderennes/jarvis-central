@@ -9,8 +9,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { api, qs, makeLog, makeLogOnce, acquireLock, todayTZ, hostName, WORKER_INTERVAL, JARVIS_ROOT, CLI, CONFIG, TZ, OWNER, PROJECTS_ROOT } from "./lib.mjs";
+import { api, qs, makeLog, makeLogOnce, acquireLock, todayTZ, hostName, cacheDir, WORKER_INTERVAL, JARVIS_ROOT, CLI, CONFIG, TZ, OWNER, PROJECTS_ROOT } from "./lib.mjs";
 import { runClaude } from "./claude.mjs";
+import { BUILDER, BUILDER_PROMPT, buildModels, planBuildCheckBrief, splitReply, planReviewSection } from "./modelsplit.mjs";
 import { checkClaude, tellLoginExpired, catchUpWeekly } from "./preflight.mjs";
 import { refinePending } from "./refine.mjs";
 import { planProject } from "./planproject.mjs";
@@ -162,7 +163,7 @@ function commitLeftovers(wt, title) {
   return true;
 }
 
-export function finishWorktree(repo, wt, branch, reply, modeLine = "", hooksBefore = null) {
+export function finishWorktree(repo, wt, branch, reply, modeLine = "", hooksBefore = null, planReview = "") {
   // Before anything runs git in this repository again: did the run write in the shared hooks directory? If it did,
   // the push below would execute whatever it left there, outside the sandbox. Put them back and open nothing.
   if (hooksBefore) {
@@ -183,13 +184,25 @@ export function finishWorktree(repo, wt, branch, reply, modeLine = "", hooksBefo
     if (existing?.url && existing.state === "OPEN") pr_url = existing.url;
     else {
       const title = tryGit(wt, "log", "--reverse", "--format=%s", `origin/${repo.base}..HEAD`)?.split("\n")[0] || branch;
-      const body = `${reply}\n\n---\n${modeLine ? `${modeLine}\n` : ""}Opened by the Jarvis worker from a message on the dashboard. Not merged.`;
+      const body = `${reply}${planReview ? `\n\n${planReview}` : ""}\n\n---\n${modeLine ? `${modeLine}\n` : ""}Opened by the Jarvis worker from a message on the dashboard. Not merged.`;
       pr_url = execFileSync("gh", ["pr", "create", "--head", branch, "--base", repo.base, "--title", title, "--body", body], { cwd: wt, encoding: "utf8", timeout: 120_000 }).trim().split("\n").pop();
     }
   }
   tryGit(repo.top, "worktree", "remove", "--force", wt);
   if (!ahead) tryGit(repo.top, "branch", "-D", branch);
   return { pr_url, commits: ahead, hooks: null };
+}
+
+/**
+ * The task file of a split build: the whole prompt the lead got (rules, item, skills), for the builder to read. It
+ * lives outside the worktree (so it is never committed), in a folder of its own that the run gets with --add-dir.
+ */
+function splitBrief(shortId, prompt) {
+  const dir = path.join(cacheDir(), "builds", shortId);
+  fs.mkdirSync(dir, { recursive: true });
+  const taskFile = path.join(dir, "task.md");
+  fs.writeFileSync(taskFile, prompt);
+  return { dir, taskFile };
 }
 
 /** How many times worker.timeout_minutes a code run may take: a website twice, a Lugh build 1.5 times. */
@@ -347,15 +360,25 @@ async function handle(message, projects) {
     pack: pack || { skills: {}, designsDir: null }, ask: String(message.meta?.ask || "").slice(0, 1000), keepColours: !!message.meta?.keep_colours,
     branch, repoWeb: githubWebUrl(repo?.origin) });
   if (lugh) prompt += "\n\n" + lughBrief({ pack: lugh, sentBack: !!item?.build_note });
+  // Plan, build, check (agent/modelsplit.mjs): the lead on worker.plan_model plans and reviews, the builder subagent
+  // on worker.build_model does the editing. One run: the builder lives inside it, so the job counts once.
+  const models = mode === "code" ? buildModels(W) : null;
+  let split = null;
+  if (models?.split) {
+    try { split = { ...models, ...splitBrief(shortId, prompt) }; prompt += "\n\n" + planBuildCheckBrief({ builder: models.builder, base: repo.base, taskFile: split.taskFile }); }
+    catch (e) { log("plan/build/check brief failed, one model", message.id, e.message); }
+  }
   log("run", message.id, { project: project?.id, mode, cwd });
   let res, skillsLine = "";
   try {
-    // Discussions default to a lighter model to spare plan usage; code work uses worker.build_model (null = CLI default).
+    // Discussions default to a lighter model to spare plan usage; code work: the lead on worker.plan_model with the
+    // builder on worker.build_model, or with worker.plan_build_check false one session on worker.build_model (null = CLI default).
     const site = website && mode === "code";
     const plugins = site && pack ? [pack.pluginDir] : lugh ? [lugh.pluginDir] : [];
     const runOpts = { cwd, allowedTools: mode === "code" ? [...codeTools(cwd), ...(site ? WEBSITE_TOOLS : []), ...(plugins.length ? ["Skill"] : [])] : READ_TOOLS, disallowedTools: DENY,
-      addDirs: site && pack ? [pack.pluginDir, ...(pack.designsDir ? [pack.designsDir] : [])] : plugins, pluginDirs: plugins,
-      model: (mode === "code" ? W.build_model : W.discuss_model) || undefined, maxTurns: site ? 120 : lugh ? 90 : mode === "code" ? 60 : 30,
+      addDirs: [...(site && pack ? [pack.pluginDir, ...(pack.designsDir ? [pack.designsDir] : [])] : plugins), ...(split ? [split.dir] : [])], pluginDirs: plugins,
+      model: (mode === "code" ? (split ? split.lead : models?.model) : W.discuss_model) || undefined, maxTurns: site ? 120 : lugh ? 90 : mode === "code" ? 60 : 30,
+      agents: split ? { [BUILDER]: { description: "Builds the lead's plan in this worktree: edits, tests, commits. Use it for all the editing of this build.", prompt: BUILDER_PROMPT, model: split.builder, maxTurns: site ? 120 : lugh ? 90 : 60 } } : null,
       // A website takes longer than an item: twice the usual limit; a Lugh build (tests, review, docs) half as long again.
       timeoutMs: (W.timeout_minutes || 25) * runMultiplier({ site, lugh: !!lugh }) * 60_000, log,
       // Code runs edit files and run scripts: every Bash command runs sandboxed (no network but localhost, writes only
@@ -381,9 +404,18 @@ async function handle(message, projects) {
     }
   } catch (e) {
     if (wt) tryGit(repo.top, "worktree", "remove", "--force", wt), tryGit(repo.top, "branch", "-D", branch);
+    if (split) try { fs.rmSync(split.dir, { recursive: true, force: true }); } catch {}
     throw e;
   }
   let reply = (res.result || "").trim() || "(Claude finished without a reply.)";
+  if (split) try { fs.rmSync(split.dir, { recursive: true, force: true }); } catch {}
+  // A split build ends with "## Plan" and "## Review": they go in the PR body; the inbox reply keeps the summary.
+  let planReview = "";
+  if (split) {
+    const parts = splitReply(reply);
+    planReview = planReviewSection({ ...parts, lead: split.lead, builder: split.builder });
+    if (planReview && parts.summary) reply = parts.summary;
+  }
   // What the permission mode refused, so a stuck build can be diagnosed from the log rather than guessed.
   const denied = (res.raw?.permission_denials || []).map((d) => d.tool_input?.command || d.tool_name).filter(Boolean);
   if (denied.length) log("permission denied", message.id, [...new Set(denied)].slice(0, 10));
@@ -400,16 +432,17 @@ async function handle(message, projects) {
   reply += lughNote;
   let pr_url = null, commits = 0, hookBlock = null;
   if (wt) {
-    try { ({ pr_url, commits, hooks: hookBlock } = finishWorktree(repo, wt, branch, reply, modeLine, hooks)); }
+    try { ({ pr_url, commits, hooks: hookBlock } = finishWorktree(repo, wt, branch, reply, modeLine, hooks, planReview)); }
     catch (e) { log("push/PR failed", message.id, e.message); reply += `\n\n**The branch \`${branch}\` has commits but the PR could not be opened:** ${e.message.split("\n")[0]}`; }
   }
   if (hookBlock) { log("git hooks changed by the run, nothing pushed", message.id, hookBlock.names.slice(0, 6)); reply += `\n\n**${hookBlock.note}**`; }
-  if (pr_url) reply += `\n\n**PR:** ${pr_url} (not merged)`;
+  if (pr_url) reply += `\n\n**PR:** ${pr_url} (not merged)${planReview ? " · its body has the plan and the review" : ""}`;
+  else if (planReview) reply += `\n\n${planReview}`;
   if (modeLine) reply += `\n\n_${modeLine}_`;
   if (pr_url && leftovers) reply += "\n\n_The run left edits uncommitted; the worker committed them as the last commit on the PR. Review it before merging._";
   const needsYou = /^\s*NEEDS YOU:/i.test(reply);
   const status = needsYou ? "needs_you" : pr_url ? "done" : "answered";
-  await api("PATCH", "/api/agent/messages", { id: message.id, status, reply, meta: { mode, branch: commits ? branch : null, pr_url, cost_usd: res.cost_usd, duration_s: res.duration_s, ...(buildMode ? { build_mode: buildMode } : {}) } });
+  await api("PATCH", "/api/agent/messages", { id: message.id, status, reply, meta: { mode, branch: commits ? branch : null, pr_url, cost_usd: res.cost_usd, duration_s: res.duration_s, ...(buildMode ? { build_mode: buildMode } : {}), ...(split ? { models: { lead: split.lead, builder: split.builder } } : {}) } });
   if (item) {
     // The item shows the outcome: a PR awaiting the owner, or why the run stopped. It never stays "working".
     const ok = !!pr_url && !needsYou;
@@ -609,6 +642,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log("\n--- prompt ---\n" + buildPrompt({ message: msg, project: projects[0], projects, mode: "code", today: todayTZ(), cwd: "/tmp/wt" }));
     console.log(`\n--- build mode ---\ndefault: ${BUILD_MODES[buildModeFor(null, W.build_mode)].label} (worker.build_mode); per project: Settings on the site`);
     console.log("\n--- Lugh brief (appended to a Lugh build's prompt) ---\n" + lughBrief({ pack: null }));
+    const m = buildModels(W);
+    console.log(`\n--- models ---\n${m.split ? `plan, build, check in one run: lead ${m.lead} (worker.plan_model), ${BUILDER} ${m.builder} (worker.build_model)\n` + planBuildCheckBrief({ builder: m.builder, base: "main", taskFile: "/tmp/task.md" }) : `one model: ${m.model || "Claude Code's default"} (worker.plan_build_check is false)`}`);
     console.log("\n--- code tools ---\n" + CODE_TOOLS.join("\n") + "\n--- deny ---\n" + DENY.join("\n"));
   } else {
     pass().catch((e) => { log("pass failed", e.message); process.exitCode = 1; });

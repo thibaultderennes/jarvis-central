@@ -24,6 +24,7 @@ import { api, qs, makeLog, acquireLock, todayTZ, addDays, mondayOf, tzDayStart, 
 import { dirRefusal } from "./projectdir.mjs";
 import { scan, statsForDir, statsByCwd } from "./transcripts.mjs";
 import { runClaude } from "./claude.mjs";
+import { DRAFTER, DRAFTER_PROMPT, reviewModels, draftCheckBrief } from "./modelsplit.mjs";
 import { runCapStatus, capReason } from "./runcap.mjs";
 import { reviewEvery, reviewWindow } from "./projectsettings.mjs";
 import { metricsGaps, gapLine, gapOptions, sourceList } from "./metrics.mjs";
@@ -274,6 +275,26 @@ async function report({ kind, prompt, cwd, dir, post, file, allowedTools = READ_
   }
 }
 
+/**
+ * Draft, then check (agent/modelsplit.mjs), in the same run: the main session on reviews.check_model, the drafter
+ * subagent on reviews.draft_model. The task goes in a file next to the bundle (a folder the run already reads) so the
+ * drafter reads it there instead of the checker retyping it. A run with no tools (the synthesis, whose input is the
+ * checked advisor reports in its prompt) has nothing to delegate: it runs on the check model alone. Changes `run`;
+ * returns the models used, or null (reviews.draft_check false: Claude Code's default, as before).
+ */
+function draftThenCheck(kind, run) {
+  const m = reviewModels(CONFIG.reviews);
+  if (!m.split) return null;
+  run.model = m.check;
+  const taskDir = run.addDirs?.[0];
+  if (typeof run.tools === "string" || !taskDir) return { check: m.check };
+  const taskFile = path.join(taskDir, `${kind.replace(/[^a-z0-9_-]+/gi, "-")}.task.md`);
+  fs.writeFileSync(taskFile, run.prompt);
+  run.prompt = draftCheckBrief({ drafter: m.draft, taskFile, owner: OWNER }) + run.prompt;
+  run.agents = { [DRAFTER]: { description: "Reads the bundle and drafts this review as the JSON the task asks for.", prompt: DRAFTER_PROMPT, model: m.draft, maxTurns: run.maxTurns } };
+  return { check: m.check, draft: m.draft };
+}
+
 // ---------- one project: bundle → idle shortcut, or CEO + CMO + PO + synthesis ----------
 /**
  * One review run that returns JSON with body_md. `skills`: names from the reviews pack this report must open; they
@@ -285,6 +306,7 @@ async function claudeJSON(kind, { skills = [], ...opts }) {
   const pack = skills.length ? PACK : null;
   const run = { maxTurns: 40, timeoutMs: 20 * 60_000, log, ...opts };
   if (pack) Object.assign(run, { pluginDirs: [pack.pluginDir], addDirs: [...(run.addDirs || []), pack.pluginDir], allowedTools: [...(run.allowedTools || []), "Read", "Skill"] });
+  const models = draftThenCheck(kind, run);
   const res = await runClaude(run);
   let j = parseModelJSON(res.result);
   if (!j.body_md) throw new Error(`${kind}: model JSON has no body_md`);
@@ -304,7 +326,7 @@ async function claudeJSON(kind, { skills = [], ...opts }) {
   }
   const words = { before: Number(j.draft_words) || null, after: wordCount(j.body_md) };
   const skillsUsed = use?.found ? { used: use.used, missing: use.missing } : null;
-  log(`${kind} done`, { cost_usd: cost, s: Math.round((Date.now() - t0) / 1000), words, ...(skillsUsed ? { skills: skillsUsed } : {}) });
+  log(`${kind} done`, { ...(models ? { models } : {}), cost_usd: cost, s: Math.round((Date.now() - t0) / 1000), words, ...(skillsUsed ? { skills: skillsUsed } : {}) });
   return { ...j, cost_usd: cost, words, skills: skillsUsed };
 }
 

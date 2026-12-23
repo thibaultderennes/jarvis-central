@@ -1,6 +1,7 @@
 // Headless `claude -p` runner shared by the worker and the weekly reviews.
 import { spawn } from "node:child_process";
 import { claimRun, capReason } from "./runcap.mjs";
+import { subagentDef, SUBAGENT_DENY } from "./modelsplit.mjs";
 
 export const CLAUDE_BIN = process.env.CLAUDE_BIN || "claude";
 
@@ -58,14 +59,44 @@ export function sandboxSettings({ allowWrite = [] } = {}) {
 }
 
 /**
+ * The `--agents` JSON of a run: each subagent ({description, prompt, model, maxTurns}) gets the run's own tools
+ * reduced to names (never wider than the main session's), `dontAsk`, no Agent tool and the data note
+ * (agent/modelsplit.mjs). Null when the run has none.
+ */
+export function agentsArg({ agents = null, allowedTools = [], tools } = {}) {
+  const names = Object.keys(agents || {});
+  if (!names.length) return null;
+  return JSON.stringify(Object.fromEntries(names.map((n) => [n, subagentDef({ ...agents[n], allowedTools, tools, note: DATA_NOTE })])));
+}
+
+/** The arguments of one `claude -p` run (pure, for the tests and the dry runs). */
+export function claudeArgs({ prompt, allowedTools = [], disallowedTools = [], addDirs = [], pluginDirs = [], resume = null, tools, maxTurns = 60, model, sandbox = null, agents = null }) {
+  const args = ["-p", prompt, "--output-format", "json", "--permission-mode", "dontAsk", "--max-turns", String(maxTurns)];
+  if (tools !== undefined) args.push("--tools", tools); // "" = no tools at all (pure text/JSON calls)
+  if (allowedTools.length) args.push("--allowedTools", ...allowedTools);
+  const sub = agentsArg({ agents, allowedTools, tools });
+  args.push("--disallowedTools", ...disallowedTools, ...SECRET_DENY, ...RUN_LATER_DENY, ...(sub ? SUBAGENT_DENY : []));
+  args.push("--append-system-prompt", DATA_NOTE);
+  if (sub) args.push("--agents", sub); // subagents on a cheaper model, inside this same run (agent/modelsplit.mjs)
+  if (sandbox) args.push("--settings", JSON.stringify(sandboxSettings(sandbox)));
+  for (const d of addDirs) args.push("--add-dir", d);
+  for (const d of pluginDirs) args.push("--plugin-dir", d); // a local plugin for this run only (skills)
+  if (resume) args.push("--resume", resume); // continue that session (same transcript) with this prompt
+  if (model) args.push("--model", model);
+  return args;
+}
+
+/**
  * Run `claude -p` and return {result, cost_usd, duration_s, raw, is_error}.
  * Permission mode `dontAsk`: anything not in --allowedTools is denied without a prompt
  * (headless runs have nobody to answer one).
  * Every run counts against the daily cap (`worker.max_runs_per_day`, agent/runcap.mjs); once it is reached the run is
  * refused before it starts with an error carrying `.capped`, so callers can leave the work for tomorrow instead of
  * calling it failed. `counted: false` is only for the one-turn sign-in check (agent/preflight.mjs).
+ * `agents` adds subagents to the SAME run (`--agents`): their work is part of this one counted run, never a run of
+ * its own.
  */
-export function runClaude({ prompt, cwd, allowedTools = [], disallowedTools = [], addDirs = [], pluginDirs = [], resume = null, tools, maxTurns = 60, timeoutMs = 25 * 60_000, model, sandbox = null, counted = true, log = () => {} }) {
+export function runClaude({ prompt, cwd, allowedTools = [], disallowedTools = [], addDirs = [], pluginDirs = [], resume = null, tools, maxTurns = 60, timeoutMs = 25 * 60_000, model, sandbox = null, agents = null, counted = true, log = () => {} }) {
   if (counted) {
     const take = claimRun({ log });
     if (!take.allowed) {
@@ -74,16 +105,7 @@ export function runClaude({ prompt, cwd, allowedTools = [], disallowedTools = []
       return Promise.reject(Object.assign(new Error(why.charAt(0).toUpperCase() + why.slice(1) + "."), { capped: true, cap: take.cap }));
     }
   }
-  const args = ["-p", prompt, "--output-format", "json", "--permission-mode", "dontAsk", "--max-turns", String(maxTurns)];
-  if (tools !== undefined) args.push("--tools", tools); // "" = no tools at all (pure text/JSON calls)
-  if (allowedTools.length) args.push("--allowedTools", ...allowedTools);
-  args.push("--disallowedTools", ...disallowedTools, ...SECRET_DENY, ...RUN_LATER_DENY);
-  args.push("--append-system-prompt", DATA_NOTE);
-  if (sandbox) args.push("--settings", JSON.stringify(sandboxSettings(sandbox)));
-  for (const d of addDirs) args.push("--add-dir", d);
-  for (const d of pluginDirs) args.push("--plugin-dir", d);
-  if (resume) args.push("--resume", resume); // continue that session (same transcript) with this prompt // a local plugin for this run only (skills)
-  if (model) args.push("--model", model);
+  const args = claudeArgs({ prompt, allowedTools, disallowedTools, addDirs, pluginDirs, resume, tools, maxTurns, model, sandbox, agents });
   const started = Date.now();
   return new Promise((resolve, reject) => {
     // detached → own process group, so a timeout kills claude and every tool it spawned

@@ -34,7 +34,10 @@
     "stance": "Be sceptical by default. Challenge optimistic plans with evidence; validate only what the evidence supports.",
     "concurrency": 2,
     "repo_scout": true,
-    "repo_scout_skip": []
+    "repo_scout_skip": [],
+    "draft_check": true,
+    "draft_model": "sonnet",
+    "check_model": "opus"
   },
 
   "worker": {
@@ -44,6 +47,8 @@
     "refine_inbox_notes": false,
     "discuss_model": "sonnet",
     "build_model": null,
+    "plan_build_check": true,
+    "plan_model": "opus",
     "build_mode": "goibniu",
     "timeout_minutes": 25,
     "max_runs_per_day": 40
