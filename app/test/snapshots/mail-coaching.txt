@@ -1,0 +1,33 @@
+You and Claude · Working with Claude · Week of December 14, 2026
+Working with Claude · week of December 14
+
+Short, exact asks worked; long briefs written in pieces cost two rewrites
+
+Messages 42 · Sessions 5
+
+3 HABITS FOR NEXT WEEK
+1. Brief once, then let it draft.
+   This week (Example Shop): "add more" three times
+   Instead: "One page, one sentence under the headline, then stop."
+2. Say what done looks like.
+   Instead: "Done when the test email arrives."
+
+THE REPORT
+
+## The pattern this week
+You typed 42 messages in five sessions.
+Most were short and exact; two long briefs came in pieces.
+
+## What's working
+- You named the reader. Example Shop, Tue: "write it for a parent who has never ordered online".
+
+## Progress vs last week's habits
+- Brief once: better, 2 of 3 briefs whole.
+
+Run: $0.48.
+Skills used: plain-words.
+
+Open on the site: https://jarvis.example.test/reviews?id=b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e
+Discuss or adjust with Claude: https://jarvis.example.test/reviews?id=b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e#thread-b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e
+
+To stop these emails, run stopReports in your Apps Script project.

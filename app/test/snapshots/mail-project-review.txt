@@ -3,16 +3,31 @@ Example Shop · week of December 14
 
 Checkout shipped, but the launch date now depends on two unanswered vendor emails
 
-Items done 7 · Slipped 2 · Overdue 3 · Commits 41 · PRs merged 5 / 6 · Claude sessions 12 · Active time 9h 05m · Run cost $0.87
+Items done 7 (+5, was 2) · Slipped 2 (−2, was 4) · Overdue 3 (−2, was 5) · Commits 41 (+29, was 12) · PRs merged 5 (+4, was 1) · PRs in the week 6 (+4, was 2) · Claude sessions 12 (+6, was 6) · Active time 9h 05m (+4h 05m, was 5h 00m)
 
-Product numbers: Visitors 1,840 · Signups 63 · Conversion pct 3.42
+Product numbers: Visitors 1,840 (+640, was 1,200) · Signups 63 (+23, was 40) · Conversion pct 3.42 (+0.09, was 3.33)
 
-Last week's Top 3: Done 1 · Started 1 · Ignored 1
+Last week's Top 3: Done 1 · Started 1 · Ignored 1 (−2, was 3)
+
+SINCE LAST WEEK (DECEMBER 7)
+Verdict Off track → At risk.
+Then: Nothing shipped while the vendor emails sat unanswered
 
 TOP 3 FOR THIS WEEK
 1. Email both packaging vendors with a Friday deadline (vendor-followup, 20 min).
+   Both vendors have a written deadline and a named fallback. Done when one answers with a minimum order and a lead time.
+   Who: You · About 20m · Section: decide
 2. new item: Move the launch date in PRD.md if no vendor answers by Friday
+   PRD.md shows the new date and why. Done when the milestone moved on the site.
+   Who: You and Claude · About 15m · Section: plan
 3. Finish ship-rates once a vendor answers; until then, nothing else on checkout.
+
+ALSO PROPOSED
+- Add a pre-order counter to the landing page: The landing page shows the number of pre-orders, refreshed daily. (Who: Claude · Section: build)
+
+EACH ADVISOR IN ONE LINE
+- CEO (At risk): Demand is real but small: 63 sign-ups and no revenue, with the supplier as the one risk.
+- Product owner (On track): Checkout v2 is merged; the only open build item waits on a vendor.
 
 THE REPORT
 
@@ -36,7 +51,8 @@ See the checklist (https://jarvis.example.test/p/example-shop) for the full list
 
 - tests green
 
-CEO
+CEO · At risk
+Demand is real but small: 63 sign-ups and no revenue, with the supplier as the one risk.
 
 ## Where the money is
 Revenue is still zero; the pre-order list is the only demand signal (63 sign-ups).
@@ -44,15 +60,21 @@ Revenue is still zero; the pre-order list is the only demand signal (63 sign-ups
 - Price test: keep it, but run it on the pre-order page, not in ads.
 - The supplier risk is the business risk this month.
 
-PRODUCT OWNER
+PRODUCT OWNER · On track
+Checkout v2 is merged; the only open build item waits on a vendor.
 
 ## Scope
 | Item | Status | Note |
-|---|---|---|
+
 | checkout-v2 | done | merged in #112 |
 | ship-rates | open | blocked by the vendor answer |
 
 Cut gift-wrap from the launch: nobody asked for it.
+
+Advisors: CEO, Product owner, then one synthesis.
+Run: local run, 3m 34s, $0.87.
+Skills used: ceo-review, plain-words.
+Skills missing: north-star.
 
 Open on the site: https://jarvis.example.test/reviews?id=6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
 Discuss or adjust with Claude: https://jarvis.example.test/reviews?id=6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b#thread-6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b
